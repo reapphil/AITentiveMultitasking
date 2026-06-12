@@ -1,5 +1,4 @@
-﻿using System;
-using System.Collections;
+﻿using System.Collections;
 using System.Collections.Generic;
 using Unity.MLAgents;
 using Unity.MLAgents.Actuators;
@@ -10,8 +9,9 @@ using Debug = UnityEngine.Debug;
 using TMPro;
 using Unity.MLAgents.Policies;
 using UnityEngine.InputSystem;
-using UnityEngine.Rendering.PostProcessing;
 using System.Linq;
+using System;
+using UnityEngine.Rendering.Universal;
 
 
 namespace Supervisor
@@ -40,10 +40,10 @@ namespace Supervisor
         public float AdvanceNoticeInSeconds { get; set; }
 
         [field: SerializeField, Tooltip("Mode of the supervisor: " +
-            "Force -> automatic switch, the user cannot decide if the switch should be performed;   " +
-            "Notification -> the user will be notified about upcoming switch and can perform the switch during 1 second " +
-            "If the switch was not performed by the user, the switch is performed after expiry of this 1 second;   " +
-            "Suggestion: the supervisor only suggestion a switch, the decision remains by the user")]
+            "\nForce -> automatic switch, the user cannot decide if the switch should be performed;\n " +
+            "\nNotification -> the user will be notified about upcoming switch and can perform the switch during 1 second " +
+            "If the switch was not performed by the user, the switch is performed after expiry of this 1 second;\n " +
+            "\nSuggestion: the supervisor only suggestion a switch, the decision remains by the user")]
         public Mode Mode { get; set; }
 
         [field: SerializeField, Tooltip("Defines if the interval in which the agent should perform an action is constant (true) or a minimum value " +
@@ -62,9 +62,15 @@ namespace Supervisor
 
         [field: SerializeField, Tooltip("Defines the reward function of the supervisor agent. \"r_{number}\" is interpreted as the values returned by " +
             "the \"TaskRewardForSupervisorAgent\" queue of the specific tasks. {number} start with 0 and enumerates the tasks displayed from left to " +
-            "right. All function of the Math library can be used (without Math. prefix). Furthermore, the following variables can be used: \"t_s:\" " +
-            "time since last switch; \"t_d\": decision request interval in seconds; \"r_s{number}\": accumulated reward since last switch " +
-            "\"r_n{number}\": number of rewards since last switch."), ProjectAssign]
+            "right. All function of the Math library can be used (without Math. prefix). Furthermore, the following variables can be used: " +
+            "\n\"t_s:\": time since last switch;\n " +
+            "\n\"t_d\": decision request interval in seconds;\n " +
+            "\n\"a_{number}:\": 1 if task is active 0 otherwise;\n " +
+            "\n\"r_s{number}\": accumulated reward since last switch;\n " +
+            "\n\"r_n{number}\": number of rewards since last switch;\n " +
+            "\n\"r_e{number}\": task reward of last episode (collected only once, this is not the reward of the supervisor queue);\n " +
+            "\n\"p_{number}\": priority of the task;" +
+            "\n\"n_s:\": total number of tasks in task schedule.\n "), ProjectAssign]
         public string RewardFunction { get; set; } = "r_0";
 
         [field: SerializeField, ProjectAssign]
@@ -83,13 +89,19 @@ namespace Supervisor
         public Text CurrentRewardText { get; set; }
 
         [field: SerializeField]
+        public Text RewardLastEpisodeText { get; set; }
+
+        [field: SerializeField]
+        public VerticalLayoutGroup TaskRewardsCanvas { get; set; }
+
+        [field: SerializeField]
         public TextMeshProUGUI TextMeshProUGUI { get; set; }
 
         public int EpisodeCount { get; protected set; }
 
         public float FixedEpisodeDuration { get; protected set; }
 
-        public bool UseHeuristic { get; protected set; }
+        public bool UsesHeuristic { get; protected set; }
 
         [field: SerializeField]
         public GameObject[] TaskGameObjects { get; set; }
@@ -97,9 +109,18 @@ namespace Supervisor
         [field: SerializeField]
         public GameObject[] TaskGameObjectsProjectSettingsOrdering { get; set; }
 
+        [field: SerializeField]
+        public VisualTaskQueue VisualTaskQueue { get; set; }
+
         public float TimeSinceLastSwitch { get; set; }
 
-        public ITask[] Tasks 
+        public float RewardLastEpisode { get; set; } = 0;
+
+        public bool IsNextAdvanceNotificationIgnored { get; set; }
+
+        public bool WasDecisionRequestedBySystem { get; set; }
+
+        public ITask[] Tasks
         {
             get
             {
@@ -131,13 +152,9 @@ namespace Supervisor
         }
 
 
-        protected int _activeInstanceActionLevel;
+        private int _activeInstance;
 
-        protected int _previousActiveActionLevel;
-
-        private int _activeInstanceSwitchingLevel;
-
-        protected int _previousActiveSwitchingLevel;
+        protected int _previousActiveInstance;
 
         protected int _pendingInstance;
 
@@ -158,6 +175,9 @@ namespace Supervisor
         protected float _fixedNotificationExecutionTimer = 0.0f;
 
 
+        [field: SerializeField]
+        private GameObject _textPrefab;
+
         private Camera _mainCamera;
 
         private SupervisorControls _controls;
@@ -174,13 +194,26 @@ namespace Supervisor
 
         private (int, float)[] _rewardsSinceLastSwitch;
 
+        private ITask _previouslySelectedByUser;
+
+        private bool _isForcedTaskSwitchPending;
+
+        private int _suggestedInstance;
+
+        private int _notifiedInstance;
+
+        private List<Text> _taskRewardsText;
+
+        private float[] _taskRewards;
+
+        private int _terminationCounter;
+
 
         public static event EventHandler<bool> EndEpisodeEvent;
-
         public delegate void StartEpisodeAction();
         public static event StartEpisodeAction OnStartEpisode;
 
-        public delegate void TaskSwitchAction(double timeBetweenSwitches, ISupervisorAgent supervisorAgent, bool isNewEpisode);
+        public delegate void TaskSwitchAction(double timeBetweenSwitches, int targetTask, bool isNewEpisode, bool wasRequestedBySystem, Switcher switcher = default);
         public static event TaskSwitchAction OnTaskSwitchCompleted;
 
         public delegate void TaskSwitchToAction(ITask task);
@@ -193,8 +226,9 @@ namespace Supervisor
         public static event SetRewardAction OnSetReward;
 
 
-        public static SupervisorAgent GetSupervisor(GameObject gameObject)
+        public static SupervisorAgent GetSupervisor(GameObject gameObject = null)
         {
+            gameObject = gameObject ?? GameObject.Find("Supervisor");
             return gameObject.GetComponents<SupervisorAgent>().Where(x => x.enabled).First();
         }
 
@@ -211,11 +245,24 @@ namespace Supervisor
             return null;
         }
 
+        public ITask GetSuggestedTask()
+        {
+            foreach (ITask task in Tasks)
+            {
+                if (task.IsSuggested)
+                {
+                    return task;
+                }
+            }
+
+            return null;
+        }
+
         public List<T> GetTask<T>()
         {
             List<T> result = new();
 
-            foreach(ITask task in Tasks)
+            foreach (ITask task in Tasks)
             {
                 if (task.GetType() == typeof(T))
                 {
@@ -226,14 +273,29 @@ namespace Supervisor
             return result;
         }
 
+        public List<ITask> GetActiveTasks()
+        {
+            List<ITask> result = new();
+
+            foreach (ITask task in Tasks)
+            {
+                if (task.IsActive)
+                {
+                    result.Add(task);
+                }
+            }
+
+            return result;
+        }
+
         public int GetActiveTaskNumber()
         {
-            return _activeInstanceActionLevel;
+            return _activeInstance;
         }
 
         public int GetPreviousActiveTaskNumber()
         {
-            return _previousActiveSwitchingLevel;
+            return _previousActiveInstance;
         }
 
         public int GetTaskNumber(ITask task)
@@ -248,11 +310,11 @@ namespace Supervisor
             EpisodeCount++;
 
             Debug.Log(string.Format("Start Episode {0}!", EpisodeCount));
+            
             FixedEpisodeDuration = 0;
             _isDifficultyUpdatedInCurrentInterval = false;
-
-            _activeInstanceActionLevel = 0;
-            _previousActiveActionLevel = 0;
+            _isForcedTaskSwitchPending = false;
+            _activeInstance = _notifiedInstance = _suggestedInstance = 0;
 
             if (Mode == Mode.Notification)
             {
@@ -260,7 +322,7 @@ namespace Supervisor
                 _isUserInput = false;
             }
 
-            Act(_activeInstanceActionLevel);
+            Act(_activeInstance);
 
             _switchCount = 1;
             TimeSinceLastSwitch = 0;
@@ -274,18 +336,15 @@ namespace Supervisor
         {
             _stepCounterDecisionRequester = 0;
             _mainCamera = Camera.main;
-            UseHeuristic = GetComponent<Unity.MLAgents.Policies.BehaviorParameters>().BehaviorType.Equals(Unity.MLAgents.Policies.BehaviorType.HeuristicOnly);
+            UsesHeuristic = GetComponent<Unity.MLAgents.Policies.BehaviorParameters>().BehaviorType.Equals(Unity.MLAgents.Policies.BehaviorType.HeuristicOnly);
             _wasReleased = new Dictionary<InputAction, bool>();
 
-            for (int i = 0; i < Tasks.Length; i++) 
+            for (int i = 0; i < Tasks.Length; i++)
             {
                 Tasks[i].IsActive = false;
             }
 
-            _activeInstanceActionLevel = 0;
-            _previousActiveActionLevel = 1;
-
-            Tasks[_activeInstanceActionLevel].IsActive = true;
+            Tasks[0].IsActive = true;
             _rewardsSinceLastSwitch = new (int, float)[Tasks.Length];
 
             InitMode();
@@ -296,10 +355,15 @@ namespace Supervisor
             foreach (ITask task in Tasks)
             {
                 task.AddTrueObservationsToSensor(sensor);
+                sensor.AddObservation(task.Priority);
             }
 
+            //Debug.Log($"Priority: {Tasks[0].Priority}, DurationExcludingPausedTime: {((TypingAgent)Tasks[0]).GetTypingDurationExcludingPausedTime()}");
+
+            sensor.AddOneHotObservation(GetActiveTaskNumber(), TaskGameObjects.Length);
             sensor.AddObservation(_switchCount);
             sensor.AddObservation(TimeSinceLastSwitch);
+            sensor.AddObservation(GetActiveTask() != null ? Time.time - GetActiveTask().TimeLastPerformedAction : 0);
         }
 
         public override void OnActionReceived(ActionBuffers actionBuffers)
@@ -314,14 +378,11 @@ namespace Supervisor
             }
         }
 
-        public void OnEndEpisode(bool aborted)
-        {
-            EndEpisodeEvent?.Invoke(this, aborted);
-        }
-
         public IEnumerator DelayedAgentSwitchTo(float t, int activeInstance)
         {
-            StartCoroutine(Notification(Tasks[activeInstance]));
+            ITask task = VisualTaskQueue.enabled && GetActiveTask() != null ? GetActiveTask() : Tasks[activeInstance];
+            StartCoroutine(Notification(task));
+
             yield return StartCoroutine(Delay(t, activeInstance));
         }
 
@@ -331,10 +392,51 @@ namespace Supervisor
 
             //If discreteActionsOut[0] wont be set, then discreteActionsOut[0] = 0. Therefore the following line sets discreteActionsOut[0] to the
             //PreviousAction to prevent this default behavior.
-            discreteActionsOut[0] = _activeInstanceActionLevel;
+            discreteActionsOut[0] = _activeInstance;
 
             ControlGamepad(discreteActionsOut);
             ControlKeyboard(discreteActionsOut);
+            if (VisualTaskQueue.enabled) ControlTaskQueue(discreteActionsOut);
+        }
+
+        public void FocusActiveInstance()
+        {
+            FocusInstance(GetActiveTask());
+        }
+
+        public void FocusInstance(ITask selectedTask)
+        {
+            foreach (ITask task in Tasks)
+            {
+                Camera camera = task.GetGameObject().transform.parent.GetChildByName("Camera").GetComponent<Camera>();
+
+                if (task == selectedTask)
+                {
+                    camera.enabled = true;
+                    camera.rect = new Rect(0, 0, 1, 1);
+                    task.GetGameObject().GetComponentsInChildren<Canvas>().ToList().ForEach(canvas => canvas.enabled = true);
+                }
+                else
+                {
+                    camera.enabled = false;
+                    task.GetGameObject().GetComponentsInChildren<Canvas>().ToList().ForEach(canvas => canvas.enabled = false);
+                }
+            }
+        }
+
+        public override void WriteDiscreteActionMask(IDiscreteActionMask actionMask)
+        {
+            for (int i = 0; i < Tasks.Length; i++)
+            {
+                actionMask.SetActionEnabled(branch: 0, actionIndex: i, isEnabled: !Tasks[i].IsIdle);
+            }
+
+            //At least one action must be enabled
+            if (Tasks.All(x => x.IsIdle)) 
+            {
+                Debug.LogWarning("All tasks are in idle mode!");
+                actionMask.SetActionEnabled(branch: 0, actionIndex: 0, isEnabled: true); 
+            }
         }
 
 
@@ -342,28 +444,85 @@ namespace Supervisor
         {
             Dictionary<string, object> parameters = new();
 
+            float reward = PeekRewardOfLastEpisode();
+
             for (int i = 0; i < Tasks.Length; i++)
             {
-                float taskReward = TasksProjectSettingsOrdering[i].TaskRewardForSupervisorAgent.IsNullOrEmpty() ? 0 : TasksProjectSettingsOrdering[i].TaskRewardForSupervisorAgent.ElementAt(TasksProjectSettingsOrdering[i].TaskRewardForSupervisorAgent.Count - 1);
+                (float taskReward, int priority) = TasksProjectSettingsOrdering[i].TaskRewardForSupervisorAgent.IsNullOrEmpty() ? (0, 0) : TasksProjectSettingsOrdering[i].TaskRewardForSupervisorAgent.ElementAt(TasksProjectSettingsOrdering[i].TaskRewardForSupervisorAgent.Count - 1);
+                parameters.Add($"a_{i}", TasksProjectSettingsOrdering[i].IsActive ? 1 : 0);
                 parameters.Add($"r_{i}", taskReward);
                 parameters.Add($"r_n{i}", _rewardsSinceLastSwitch[i].Item1);
                 parameters.Add($"r_s{i}", _rewardsSinceLastSwitch[i].Item2);
+                parameters.Add($"p_{i}", priority);
+                parameters.Add($"r_e{i}", 0);
             }
 
-            return CalculateReward(parameters);
+            return reward + CalculateReward(parameters);
         }
 
         protected virtual float DequeueReward()
         {
             Dictionary<string, object> parameters = new();
 
+            float reward = DequeueRewardOfLastEpisode();
+
             for (int i = 0; i < Tasks.Length; i++)
             {
-                float taskReward = TasksProjectSettingsOrdering[i].TaskRewardForSupervisorAgent.IsNullOrEmpty() ? 0 : TasksProjectSettingsOrdering[i].TaskRewardForSupervisorAgent.DequeueAll().Sum();
-                parameters.Add($"r_{i}", taskReward);
-                _rewardsSinceLastSwitch[i] = (_rewardsSinceLastSwitch[i].Item1 + 1, _rewardsSinceLastSwitch[i].Item2 + taskReward);
+                int numberOfRewards = TasksProjectSettingsOrdering[i].TaskRewardForSupervisorAgent.Count;
+                List<(float, int)> rewardPriorityTuple = TasksProjectSettingsOrdering[i].TaskRewardForSupervisorAgent.DequeueAll().ToList();
+                int rewardCount = rewardPriorityTuple.Count;
+                float taskReward = rewardPriorityTuple.Count > 0 ? rewardPriorityTuple.Sum(x => x.Item1) : 0;
+                int priority = rewardPriorityTuple.Count > 0 ? rewardPriorityTuple.Max(x => x.Item2) : 0;
+
+                List<int> list = rewardPriorityTuple.Select(x => x.Item2).ToList();
+                if (list.Any(o => o != list[0]))
+                {
+                    Debug.LogWarning("Different priorities in the reward queue of the task " + i + " detected.");
+                }
+
+                _taskRewards[i] = taskReward/rewardCount;
+                parameters.Add($"r_{i}", rewardPriorityTuple.Count == 0 ? 0 : taskReward);
+                parameters.Add($"a_{i}", TasksProjectSettingsOrdering[i].IsActive ? 1 : 0);
+                _rewardsSinceLastSwitch[i] = (_rewardsSinceLastSwitch[i].Item1 + numberOfRewards, _rewardsSinceLastSwitch[i].Item2 + taskReward);
                 parameters.Add($"r_n{i}", _rewardsSinceLastSwitch[i].Item1);
                 parameters.Add($"r_s{i}", _rewardsSinceLastSwitch[i].Item2);
+                parameters.Add($"p_{i}", rewardPriorityTuple.Count == 0 ? 0 : priority);
+                parameters.Add($"r_e{i}", 0);
+            }
+
+            return reward + CalculateReward(parameters); ;
+        }
+
+        private float DequeueRewardOfLastEpisode()
+        {
+            Dictionary<string, object> parameters = new();
+
+            for (int i = 0; i < Tasks.Length; i++)
+            {
+                (float rewardLastEpisode, int priority) = Tasks[i].PollRewardOfLastEpisode();
+                parameters.Add($"r_{i}", 0);
+                parameters.Add($"r_n{i}", 0);
+                parameters.Add($"r_s{i}", 0);
+                parameters.Add($"a_{i}", 1);
+                parameters.Add($"r_e{i}", rewardLastEpisode);
+                parameters.Add($"p_{i}", priority);
+            }
+
+            return CalculateReward(parameters);
+        }
+
+        private float PeekRewardOfLastEpisode()
+        {
+            Dictionary<string, object> parameters = new();
+
+            for (int i = 0; i < Tasks.Length; i++)
+            {
+                parameters.Add($"r_{i}", 0);
+                parameters.Add($"r_n{i}", 0);
+                parameters.Add($"r_s{i}", 0);
+                parameters.Add($"a_{i}", 1);
+                parameters.Add($"r_e{i}", Tasks[i].RewardOfLastEpisode);
+                parameters.Add($"p_{i}", Tasks[i].PriorityLastEpisode);
             }
 
             return CalculateReward(parameters);
@@ -373,33 +532,24 @@ namespace Supervisor
         {
             parameters.Add("t_s", TimeSinceLastSwitch);
             parameters.Add("t_d", DecisionRequestIntervalInSeconds);
+            if (VisualTaskQueue.enabled) { parameters.Add("n_s", VisualTaskQueue.NumberOfTasksInSchedule); }
 
             float reward = (float)FunctionInterpreter.Interpret(RewardFunction, parameters);
 
-            return reward;
+            return float.IsNaN(reward) ? 0 : reward ;
         }
 
-        protected virtual void SwitchAgentTo(int activeInstance)
+        protected virtual void SwitchAgentTo(int activeInstance, Switcher switcher = Switcher.Supervisor)
         {
-            UpdateAgentsActiveStatus(activeInstance);
+            UpdateAgentsActiveStatus(activeInstance, VisualTaskQueue.enabled ? VisualTaskQueue.VisualizeTaskSelection : VisualizeActiveStatusOfTasks);
             ResetRewardSinceLastSwitch();
-            
-            if(_switchCount != 0)
-            {
-                PropagateTimeBetweenSwitches();
-            }
 
+            if (_switchCount != 0) { PropagateTimeBetweenSwitches(activeInstance, switcher); }
             _switchCount += 1;
 
-            if (FocusActiveTask)
-            {
-                FocusActiveInstance();
-            }
+            if (FocusActiveTask) { FocusActiveInstance(); }
 
-            if (HideInactiveTasks) 
-            {
-                HideInactiveInstance();    
-            }
+            if (HideInactiveTasks) { HideInactiveInstance(); }
         }
 
         protected virtual void RequestInteractionAfterInterval()
@@ -443,33 +593,40 @@ namespace Supervisor
             _taskSwitched = false;
         }
 
-        protected virtual void PropagateTimeBetweenSwitches()
+        protected virtual void PropagateTimeBetweenSwitches(int targetTask, Switcher switcher)
         {
-            InvokeOnTaskSwitchCompleted();
+            InvokeOnTaskSwitchCompleted(targetTask, switcher);
             TimeSinceLastSwitch = 0;
         }
 
-        protected void InvokeOnTaskSwitchCompleted()
+        protected void InvokeOnTaskSwitchCompleted(int targetTask, Switcher switcher)
         {
-            OnTaskSwitchCompleted?.Invoke(TimeSinceLastSwitch, this, false);
+            OnTaskSwitchCompleted?.Invoke(TimeSinceLastSwitch, targetTask, false, WasDecisionRequestedBySystem, switcher);
+            WasDecisionRequestedBySystem = false;
         }
 
-        protected void Awake()
+        protected override void Awake()
         {
+            base.Awake();
             _controls = new SupervisorControls();
         }
 
         protected override void OnEnable()
         {
-            ITask.OnTermination += EndEpisodes;
+            foreach (ITask task in Tasks)
+            {
+                task.OnTermination += EndEpisodesForTerminatingTask;
+            }
+
+            _terminationCounter = 0;
+
+            VisualTaskQueue.OnTaskSwitchTo += UpdateActiveTaskBasedOnTaskQueue;
+            
             base.OnEnable();
             _controls.Heuristic.Enable();
 
-            if (!ShowReward)
-            {
-                CumulativeRewardText.text = "";
-                CurrentRewardText.text = "";
-            }
+            _taskRewards = new float[Tasks.Length];
+            _taskRewardsText = new();
 
             //-1 => Managed by ml-agents
             if (TimeScale != -1)
@@ -480,25 +637,39 @@ namespace Supervisor
 
         protected override void OnDisable()
         {
-            ITask.OnTermination -= EndEpisodes;
-            base.OnDisable();
-            _controls.Heuristic.Disable();
-            OnEndEpisode(true);
-        }
-
-        protected void EndEpisodes()
-        {
-            OnEndEpisode(false);
-
             foreach (ITask task in Tasks)
             {
-                while (task.TaskRewardForSupervisorAgent.Count > 0)
-                {
-                    SetReward(task.TaskRewardForSupervisorAgent.DequeueAll().Sum());
-                }
+                task.OnTermination -= EndEpisodesForTerminatingTask;
             }
 
-            EndEpisode();
+            EndEpisodeEvent?.Invoke(this, true);
+            VisualTaskQueue.OnTaskSwitchTo -= UpdateActiveTaskBasedOnTaskQueue;
+            base.OnDisable();
+            _controls.Heuristic.Disable();
+        }
+
+        protected void EndEpisodesForTerminatingTask(ITask sender, int episodeId)
+        {
+            if (sender.IsTerminatingTask && episodeId >= _terminationCounter) //only the first task with IsTerminatingTask for a certain episode can enter
+            {
+                _terminationCounter++;
+                AddReward(DequeueReward());
+
+                Debug.Log("Final reward of Supervisor: " + GetCumulativeReward());
+
+                RewardLastEpisode = GetCumulativeReward();
+
+                foreach (ITask task in Tasks)
+                {
+                    if (task != sender)
+                    {
+                        task.EndEpisode();
+                    }
+                }
+
+                EndEpisodeEvent?.Invoke(this, false);
+                EndEpisode();
+            }
         }
 
         protected void Act(int activeInstance)
@@ -506,7 +677,7 @@ namespace Supervisor
             switch (Mode)
             {
                 case Mode.Force:
-                    SwitchingAction(activeInstance);
+                    ForcedAction(activeInstance);
                     break;
                 case Mode.Notification:
                     NotificationAction(activeInstance);
@@ -521,7 +692,8 @@ namespace Supervisor
         {
             _lastCollectedReward = PeekLastRewards();
             _collectedReward = DequeueReward();
-            SetReward(_collectedReward);
+            
+            AddReward(_collectedReward);
             OnSetReward?.Invoke(_collectedReward);
         }
 
@@ -559,7 +731,10 @@ namespace Supervisor
                 {
                     foreach (ITask task in Tasks)
                     {
-                        task.UpdateDifficultyLevel();
+                        if (!task.IsIdle)
+                        {
+                            task.UpdateDifficultyLevel();
+                        }
                     }
 
                     _isDifficultyUpdatedInCurrentInterval = true;
@@ -568,70 +743,51 @@ namespace Supervisor
             else _isDifficultyUpdatedInCurrentInterval = false;
         }
 
-        protected void UpdateAgentsActiveStatus(int activeInstance)
+        protected void UpdateAgentsActiveStatus(int activeInstance, Action<ITask> visualization)
         {
+            Debug.Log($"Switch to task {activeInstance} with priority {Tasks[activeInstance].Priority}");
+
+            if (Tasks[activeInstance].IsIdle)
+            {
+                Debug.LogWarning($"AMS switched to idle task {activeInstance}!");
+                activeInstance = GetNextNonIdleTask();
+
+                if (activeInstance == -1)
+                {
+                    return;
+                }
+            }
+
             OnTaskSwitchTo?.Invoke(Tasks[activeInstance]);
-            OnTaskSwitchFrom?.Invoke(Tasks[_activeInstanceSwitchingLevel]);
-            _previousActiveSwitchingLevel = _activeInstanceSwitchingLevel;
-            _activeInstanceSwitchingLevel = activeInstance;
+            OnTaskSwitchFrom?.Invoke(Tasks[_activeInstance]);
+            _previousActiveInstance = _activeInstance;
+            _activeInstance = activeInstance;
             _taskSwitched = true;
 
             foreach (ITask task in Tasks)
             {
                 task.IsActive = false;
-                VisualizeActiveStatusOfTasks(task);
+                visualization(task);
             }
 
             Tasks[activeInstance].IsActive = true;
-            VisualizeActiveStatusOfTasks(Tasks[activeInstance]);
+            visualization(Tasks[activeInstance]);
         }
 
-        protected void UpdateAgentsFocusStatus(int activeInstance)
+        protected void UpdateAgentsSuggestionStatus(int suggestedInstance, Action<ITask> visualization)
         {
-            OnTaskSwitchTo?.Invoke(Tasks[activeInstance]);
-            OnTaskSwitchFrom?.Invoke(Tasks[_activeInstanceSwitchingLevel]);
-            _previousActiveSwitchingLevel = _activeInstanceSwitchingLevel;
-            _activeInstanceSwitchingLevel = activeInstance;
+            _previousActiveInstance = _activeInstance;
+            _activeInstance = suggestedInstance;
             _taskSwitched = true;
 
             foreach (ITask task in Tasks)
             {
-                if (task.GetType() == typeof(ICrTask))
-                {
-                    ICrTask crTask = (ICrTask)task;
-                    crTask.FocusStateSpace.DeactivateAllElements();
-                }
-
-                task.IsActive = false;
-                VisualizeSuggestionStatusOfTasks(task);
+                task.IsSuggested = false;
+                visualization(task);
             }
 
-            if (Tasks[activeInstance].GetType() == typeof(ICrTask))
-            {
-                ICrTask crTask = (ICrTask)Tasks[activeInstance];
-                crTask.FocusStateSpace.ActivateAllElements();
-            }
-
-            Tasks[activeInstance].IsActive = true;
-            VisualizeSuggestionStatusOfTasks(Tasks[activeInstance]);
-        }
-
-        protected void FocusActiveInstance()
-        {
-            foreach(ITask task in Tasks)
-            {
-                Camera camera = task.GetGameObject().transform.parent.GetChildByName("Camera").GetComponent<Camera>();
-
-                if (task.IsActive)
-                {
-                    camera.enabled = true;
-                    camera.rect = new Rect(0, 0, 1, 1);
-                }
-                else
-                {
-                    camera.enabled = false;
-                }
-            }
+            Tasks[suggestedInstance].IsSuggested = true;
+            visualization(Tasks[suggestedInstance]);
         }
 
         protected void HideInactiveInstance()
@@ -660,10 +816,31 @@ namespace Supervisor
             camera.clearFlags = CameraClearFlags.Skybox;
         }
 
+        protected void VisualizeActiveStatusOfTasks(ITask task)
+        {
+            Camera camera = task.GetGameObject()
+                .transform.parent
+                .GetChildByName("Camera")
+                .GetComponent<Camera>();
+
+            UniversalAdditionalCameraData cameraData =
+                camera.GetUniversalAdditionalCameraData();
+
+            cameraData.volumeLayerMask = task.IsActive
+                ? (1 << 0)
+                : (1 << 3);
+        }
+
 
         private void InitMode()
         {
-            switch (Mode) 
+            if (VisualTaskQueue.enabled)
+            {
+                InitTaskQueueMode();
+                return;
+            }
+
+            switch (Mode)
             {
                 case Mode.Suggestion:
                     InitSuggestionMode();
@@ -674,30 +851,47 @@ namespace Supervisor
             }
         }
 
+        private int GetNextNonIdleTask()
+        {
+            try
+            {
+                ITask task = Tasks.First(x => !x.IsIdle);
+                return GetTaskNumber(task);
+            }
+            catch (InvalidOperationException)
+            {
+                return -1;
+            }
+        }
+
         private void InitSuggestionMode()
         {
             foreach (ITask task in Tasks)
             {
-                if (Mode == Mode.Suggestion)
-                {
-                    task.IsAutonomous = true;
-                }
-
+                task.IsAutonomous = true;
                 task.GetGameObject().transform.parent.GetChildByName("Camera").GetChildByName("Frame").gameObject.SetActive(true);
+                VisualizeSuggestionStatusOfTasks(task);
             }
+        }
+
+        private void InitTaskQueueMode()
+        {
+            FocusActiveTask = true;
+            FocusActiveInstance();
         }
 
         private void InitForceMode()
         {
-            foreach(ITask task in Tasks)
+            foreach (ITask task in Tasks)
             {
-                PostProcessLayer postProcessLayer = task.GetGameObject().transform.parent.GetChildByName("Camera").GetComponent<PostProcessLayer>();
-                postProcessLayer.volumeLayer = task.IsActive ? (1 << 0) : (1 << 3);
+                VisualizeActiveStatusOfTasks(task);
             }
         }
 
-        //_dragDifficulty is updated every 30 seconds. RequestDecision is handled manually here since DecisionRequestIntervalInSeconds is used (agent 
-        //does not use Decision Requester script).
+        /// <summary>
+        ///_dragDifficulty is updated every 30 seconds. RequestDecision is handled manually here since DecisionRequestIntervalInSeconds is used (agent 
+        /// does not use Decision Requester script).
+        /// </summary>
         private void FixedUpdate()
         {
             _fixedUpdateTimer += Time.fixedDeltaTime;
@@ -707,13 +901,46 @@ namespace Supervisor
 
             UpdateDifficultyLevel();
             RequestInteraction();
-            ExecutePendingSwitch(_pendingInstance);
+            ExecutePendingSwitchNotificationMode(_pendingInstance);
+            CheckIdle();
         }
 
-        private void VisualizeActiveStatusOfTasks(ITask task)
+        /// <summary>
+        /// Prints the current reward to Canvas
+        /// </summary>
+        private void Update()
         {
-            PostProcessLayer postProcessLayer = task.GetGameObject().transform.parent.GetChildByName("Camera").GetComponent<PostProcessLayer>();
-            postProcessLayer.volumeLayer = task.IsActive ? (1 << 0) : (1 << 3);
+            if (ShowReward)
+            {
+                CumulativeRewardText.text = string.Format("Cumulative Reward:\t{0}", Math.Round(GetCumulativeReward(), 2).ToString());
+                CurrentRewardText.text = string.Format("Current Reward:\t{0}", Math.Round(_lastCollectedReward, 2).ToString());
+                RewardLastEpisodeText.text = string.Format("Reward Last Episode:\t{0}", Math.Round(RewardLastEpisode, 2).ToString());
+
+                for (int i = 0; i < Tasks.Length; i++)
+                {
+                    _taskRewardsText[i].text = string.Format("Task {0} Reward:\t{1}", i, Math.Round(_taskRewards[i], 2).ToString());
+                }
+            }
+        }
+
+        private void CheckIdle()
+        {
+            if (GetActiveTask() != null && GetActiveTask().IsIdle)
+            {
+                throw new InvalidOperationException($"Idle task {GetActiveTask()} is active!");
+            }
+        }
+
+        /// <summary>
+        /// In case a visual task queue in combination with the suggestion mode  is used, the task selection logic must be decoupled from action 
+        /// space of the supervisor. Otherwise, the user could not select a task from the visual task queue.
+        /// </summary>
+        private void UpdateActiveTaskBasedOnTaskQueue(ITask task, Switcher switcher)
+        {
+            if (VisualTaskQueue.enabled && (Mode == Mode.Suggestion || switcher == Switcher.System)) 
+            {
+                SwitchAgentTo(GetTaskNumber(task), switcher);
+            }
         }
 
         private void ResetRewardSinceLastSwitch()
@@ -730,7 +957,7 @@ namespace Supervisor
             Image image = imageGameObject.GetComponent<Image>();
             BlinkingImageAnimation blinkingImageAnimation = imageGameObject.GetComponent<BlinkingImageAnimation>();
 
-            if (task.IsActive)
+            if (task.IsSuggested)
             {
                 image.color = new Color(0, 255, 0, 1);
                 blinkingImageAnimation.FadeSpeed = 3;
@@ -740,28 +967,6 @@ namespace Supervisor
                 image.color = new Color(255, 0, 0, 1);
                 blinkingImageAnimation.FadeSpeed = 1;
             }
-        }
-
-        private void LogPropertiesOfComponentsToFile()
-        {
-            //supervisorAgent
-            LogToFile.LogPropertiesFieldsOfObject(this.GetComponent<BehaviorParameters>());
-
-            //focusAgent
-            LogToFile.LogPropertiesFieldsOfObject(this.transform.GetChild(0).GetComponent<BehaviorParameters>());
-
-            TaskGameObjects.DistinctBy(x => x.transform.GetChildByName("Agent").GetComponent<ITask>().GetType()).ToList().ForEach(taskGameObject =>
-            {
-                GameObject agent = taskGameObject.transform.GetChildByName("Agent").gameObject;
-                ITask task = agent.GetComponent<ITask>();
-
-                LogToFile.LogPropertiesFieldsOfObject(task);
-                LogToFile.LogPropertiesFieldsOfObject(task.StateInformation);
-                LogToFile.LogPropertiesFieldsOfObject(agent.GetComponent<BehaviorParameters>());
-            });
-
-            LogToFile.LogPropertiesFieldsOfObject(this);
-            LogToFile.LogPropertiesFieldsOfObject(transform.GetChildByName("FocusAgent").GetComponent<FocusAgent>());
         }
 
         private void RunCountDown()
@@ -787,17 +992,25 @@ namespace Supervisor
             EpisodeCount = 0;
             _isUserInput = false;
             _audioSource = GetComponent<AudioSource>();
-            LogPropertiesOfComponentsToFile();
-        }
 
-        //Prints the current reward to Canvas
-        private void Update()
-        {
-            if (ShowReward)
+            if (!ShowReward)
             {
-                CumulativeRewardText.text = string.Format("Cumulative Reward:\t{0}", Math.Round(GetCumulativeReward(), 2).ToString());
-                CurrentRewardText.text = string.Format("Current Reward:\t{0}", Math.Round(_lastCollectedReward, 2).ToString());
+                CumulativeRewardText.text = "";
+                CurrentRewardText.text = "";
+                RewardLastEpisodeText.text = "";
             }
+            else
+            {
+                Debug.Log($"Tasks.Length: {Tasks.Length}");
+
+                for (int i = 0; i < Tasks.Length; i++)
+                {
+                    GameObject textGameObject = Instantiate(_textPrefab, TaskRewardsCanvas.transform);
+                    _taskRewardsText.Add(textGameObject.GetComponent<Text>());
+                }
+            }
+
+            Debug.Log($"Execute environment with time scale {Time.timeScale}.");
         }
 
         private IEnumerator Countdown(float seconds)
@@ -805,27 +1018,22 @@ namespace Supervisor
             CountdownTimer countdownTimer = TextMeshProUGUI.GetComponent<CountdownTimer>();
             countdownTimer.StartCountDown(seconds);
 
-            Time.timeScale = 1/(seconds*2);
+            Time.timeScale = 1 / (seconds * 2);
 
             yield return new WaitUntil(() => countdownTimer.CurrentTime == 0);
 
             Time.timeScale = TimeScale;
         }
 
-        protected virtual void SwitchingAction(int targetInstance)
+        protected virtual void ForcedAction(int targetInstance)
         {
-            if (targetInstance != _activeInstanceActionLevel)
+            if (targetInstance != GetActiveTaskNumber() && !_isForcedTaskSwitchPending)
             {
-                if (!(GetComponent<Unity.MLAgents.Policies.BehaviorParameters>().BehaviorType == Unity.MLAgents.Policies.BehaviorType.HeuristicOnly))
-                {
-                    if (_audioSource != null)
-                    {
-                        _audioSource.Play();
-                    }
-                }
+                PlayAudio();
 
-                if (AdvanceNoticeInSeconds > 0)
+                if (AdvanceNoticeInSeconds > 0 && !IsNextAdvanceNotificationIgnored)
                 {
+                    _isForcedTaskSwitchPending = true;
                     _advanceNoticeTimer = AdvanceNoticeInSeconds;
                     StartCoroutine(DelayedAgentSwitchTo(AdvanceNoticeInSeconds, targetInstance));
                 }
@@ -835,23 +1043,38 @@ namespace Supervisor
                 }
             }
 
-            _activeInstanceActionLevel = targetInstance;
+            IsNextAdvanceNotificationIgnored = false;
+        }
+
+        protected virtual void SuggestionAction(int targetInstance)
+        {
+            if (targetInstance != _suggestedInstance)
+            {
+                PlayAudio();
+
+                if (_switchCount != 0)
+                {
+                    PropagateTimeBetweenSwitches(targetInstance, Switcher.Supervisor);
+                }
+
+                UpdateAgentsSuggestionStatus(targetInstance, VisualTaskQueue.enabled ? VisualTaskQueue.VisualizeTaskSuggestion : VisualizeSuggestionStatusOfTasks);
+            }
+
+            _suggestedInstance = targetInstance;
         }
 
         protected virtual void NotificationAction(int targetInstance)
         {
-            if (_activeInstanceActionLevel != targetInstance)
+            if (_notifiedInstance != targetInstance)
             {
                 if (!_isUserInput)
                 {
-                    GetComponent<Unity.MLAgents.Policies.BehaviorParameters>().BehaviorType = Unity.MLAgents.Policies.BehaviorType.HeuristicOnly;
+                    GetComponent<BehaviorParameters>().BehaviorType = BehaviorType.HeuristicOnly;
+                    ITask task = VisualTaskQueue.enabled ? GetActiveTask() : Tasks[targetInstance];
 
-                    StartCoroutine(Notification(Tasks[targetInstance]));
+                    StartCoroutine(Notification(task));
 
-                    if (_audioSource != null)
-                    {
-                        _audioSource.Play();
-                    }
+                    PlayAudio();
 
                     _isUserInput = true;
                     _fixedNotificationExecutionTimer = 0;
@@ -860,47 +1083,32 @@ namespace Supervisor
                 else
                 {
                     _isUserInput = false;
-                    GetComponent<Unity.MLAgents.Policies.BehaviorParameters>().BehaviorType = Unity.MLAgents.Policies.BehaviorType.InferenceOnly;
-                    _previousActiveActionLevel = _activeInstanceActionLevel;
-                    _activeInstanceActionLevel = targetInstance;
-                    SwitchAgentTo(_activeInstanceActionLevel);
+                    GetComponent<BehaviorParameters>().BehaviorType = BehaviorType.InferenceOnly;
+                    _notifiedInstance = targetInstance;
+                    SwitchAgentTo(_notifiedInstance);
                 }
             }
         }
 
-        protected virtual void SuggestionAction(int targetInstance)
+        private void PlayAudio()
         {
-            if (targetInstance != _activeInstanceActionLevel)
+            if (!(GetComponent<BehaviorParameters>().BehaviorType == BehaviorType.HeuristicOnly))
             {
-                if (!(GetComponent<Unity.MLAgents.Policies.BehaviorParameters>().BehaviorType == Unity.MLAgents.Policies.BehaviorType.HeuristicOnly))
+                if (_audioSource != null)
                 {
-                    if (_audioSource != null)
-                    {
-                        _audioSource.Play();
-                    }
+                    _audioSource.Play();
                 }
-
-                if (_switchCount != 0)
-                {
-                    PropagateTimeBetweenSwitches();
-                }
-
-                UpdateAgentsFocusStatus(targetInstance);
             }
-
-            _activeInstanceActionLevel = targetInstance;
         }
 
-
-        private void ExecutePendingSwitch(int pendingInstance)
+        private void ExecutePendingSwitchNotificationMode(int pendingInstance)
         {
             if (_isUserInput && _fixedNotificationExecutionTimer > 1 && Mode == Mode.Notification)
             {
                 _isUserInput = false;
                 GetComponent<Unity.MLAgents.Policies.BehaviorParameters>().BehaviorType = Unity.MLAgents.Policies.BehaviorType.InferenceOnly;
                 SwitchAgentTo(pendingInstance);
-                _previousActiveActionLevel = _activeInstanceActionLevel;
-                _activeInstanceActionLevel = pendingInstance;
+                _notifiedInstance = pendingInstance;
             }
         }
 
@@ -908,6 +1116,7 @@ namespace Supervisor
         {
             yield return new WaitForSeconds(t);
 
+            _isForcedTaskSwitchPending = false;
             SwitchAgentTo(activeInstance);
         }
 
@@ -922,6 +1131,12 @@ namespace Supervisor
             PerformInput(_controls.Heuristic.Switch, discreteActionsOut);
         }
 
+        private void ControlTaskQueue(ActionSegment<int> discreteActionsOut)
+        {
+            ITask selection = VisualTaskQueue.SelectedTaskByUser;
+            discreteActionsOut[0] = GetTaskNumber(selection);
+        }
+
         private void PerformInput(InputAction inputAction, ActionSegment<int> discreteActionsOut, bool isSwitchedToRight = true)
         {
             if (inputAction.IsPressed() && _wasReleased[inputAction])
@@ -930,11 +1145,11 @@ namespace Supervisor
 
                 if (isSwitchedToRight)
                 {
-                    discreteActionsOut[0] = _activeInstanceActionLevel < Tasks.Length - 1 ? _activeInstanceActionLevel + 1 : 0;
+                    discreteActionsOut[0] = _activeInstance < Tasks.Length - 1 ? _activeInstance + 1 : 0;
                 }
                 else
                 {
-                    discreteActionsOut[0] = _activeInstanceActionLevel > 0 ? _activeInstanceActionLevel - 1 : Tasks.Length - 1;
+                    discreteActionsOut[0] = _activeInstance > 0 ? _activeInstance - 1 : Tasks.Length - 1;
                 }
             }
             else if (!inputAction.IsPressed())

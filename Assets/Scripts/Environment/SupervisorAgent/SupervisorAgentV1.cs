@@ -17,6 +17,10 @@ namespace Supervisor
     {
         private DateTime _agentSwitchTime;
 
+        private int _activeInstanceActionLevel;
+
+        private int _previousActiveActionLevel;
+
 
         public override void CollectObservations(VectorSensor sensor)
         {
@@ -38,9 +42,9 @@ namespace Supervisor
         }
 
 
-        protected override void PropagateTimeBetweenSwitches()
+        protected override void PropagateTimeBetweenSwitches(int activeInstance, Switcher switcher)
         {
-            InvokeOnTaskSwitchCompleted();
+            InvokeOnTaskSwitchCompleted(activeInstance, switcher);
             //_timeSinceLastSwitch = 0; <-- diff
         }
 
@@ -51,11 +55,11 @@ namespace Supervisor
             return reward;
         }
 
-        protected override void SwitchAgentTo(int activeInstance)
+        protected override void SwitchAgentTo(int activeInstance, Switcher switcher)
         {
-            UpdateAgentsActiveStatus(activeInstance);
+            UpdateAgentsActiveStatus(activeInstance, VisualizeActiveStatusOfTasks);
             //_switchCount += 1; <-- diff
-            PropagateTimeBetweenSwitches();
+            PropagateTimeBetweenSwitches(activeInstance, switcher);
 
             if (FocusActiveTask)
             {
@@ -63,7 +67,7 @@ namespace Supervisor
             }
         }
 
-        protected override void SwitchingAction(int activeInstance)
+        protected override void ForcedAction(int activeInstance)
         {
             _activeInstanceActionLevel = activeInstance;
 
@@ -84,7 +88,7 @@ namespace Supervisor
                 }
                 else
                 {
-                    SwitchAgentTo(_activeInstanceActionLevel);
+                    SwitchAgentTo(_activeInstanceActionLevel, Switcher.Supervisor);
                 }
 
                 _switchCount += 1; //<-- diff
@@ -118,7 +122,7 @@ namespace Supervisor
                     _isUserInput = false;
                     GetComponent<Unity.MLAgents.Policies.BehaviorParameters>().BehaviorType = Unity.MLAgents.Policies.BehaviorType.InferenceOnly;
                     _activeInstanceActionLevel = _previousActiveActionLevel = targetInstance;
-                    SwitchAgentTo(_activeInstanceActionLevel);
+                    SwitchAgentTo(_activeInstanceActionLevel, Switcher.Supervisor);
                     SetTimeBetweenSwitches(); //<-- diff
                 }
             }

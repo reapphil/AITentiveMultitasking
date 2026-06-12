@@ -1,195 +1,262 @@
-using System;
-using System.Collections;
-using System.Collections.Generic;
 using UnityEngine;
 using Utils;
 
-public class SelfDrivingCar : MonoBehaviour {
+public class SelfDrivingCar : MonoBehaviour
+{
+    [field: SerializeField, Header("Settings")]
+    public Lane TargetLane { get; set; } = Lane.Center;
+
+    [field: SerializeField]
+    public float MaximumSpeed { get; set; } = 100f;
+
+
     [Header("Current Inputs")]
-    public float steerInput = 0f;
-    public float throttleInput = 0f;
-    public float brakeInput = 0f;
-    public float handbrakeInput = 0f;
+    [SerializeField] private float _steerInput = 0f;
+    [SerializeField] private float _throttleInput = 0f;
+    [SerializeField] private float _brakeInput = 0f;
+    [SerializeField] private float _handbrakeInput = 0f;
 
     [Header("Speed Limit")]
-    public bool limitSpeed = true;
-    public float maximumSpeed = 100f;
+    [SerializeField] private bool _limitSpeed = true;
 
     [Header("Steering")]
-    public bool smoothedSteer = false;
+    [SerializeField] private bool _smoothedSteer = true;
 
-    [Header("Settings")]
-    public Lane targetLane = Lane.Center;
-    public LayerMask layerMask;
+    [Header("Detection")]
+    [SerializeField] private LayerMask _layerMask;
 
     [Header("Realistic Car Controller")]
-    public RCC_CarControllerV3 carController;
+    private RCC_CarControllerV3 _carController;
 
+    private const float LookAheadDistance = 40f;
+    private const float FullSteerAngle = 45f;
 
-    private RoadManager roadManager;
-    private GameManager gameManager;
+    private const float VehicleDetectionDistance = 50f;
+    private const float EmergencyBrakeDistance = 20f;
+    private const float SideRayOffset = 1.5f;
 
-    private void Awake() {
-        roadManager = RoadManager.Instance;
-        gameManager = GameManager.Instance;
+    private const float StopSpeed = 5f;
+
+    private void OnEnable()
+    {
+        _carController = GetComponent<RCC_CarControllerV3>();
+
+        if (_carController != null)
+            _carController.externalController = true;
     }
 
-    private void OnEnable() {
-        carController.externalController = true;
-    }
-    
-    void Update() {
-        if (transform.position.y < -5) {
-            GameManager.Instance.RemoveSelfDrivingCar(this);
+    private void Update()
+    {
+        if (transform.position.y < -5f)
             Destroy(gameObject);
-        }
 
-        if (!carController.canControl)
+        if (_carController == null)
             return;
 
-        if (!limitSpeed)
-            maximumSpeed = carController.maxspeed;
+        if (!_limitSpeed)
+            MaximumSpeed = _carController.maxspeed;
     }
 
-    private void FixedUpdate() {
-        throttleInput = 1f;
-        throttleInput *= Mathf.Clamp01(Mathf.Lerp(10f, 0f, (carController.speed) / maximumSpeed));
-        brakeInput = 0f;
-        handbrakeInput = 0f;
-        
-        // Steer input.
-        steerInput = Steering(); 
-        steerInput = Mathf.Clamp(steerInput, -1f, 1f) * carController.direction;
-        
+    private void FixedUpdate()
+    {
+        if (_carController == null || !_carController.canControl)
+            return;
+
+        ResetInputs();
+
+        _throttleInput = CalculateThrottle();
+        _steerInput = CalculateSteering() * _carController.direction;
+
         CheckForVehicleInFront();
 
-        //  Clamping inputs.
-        throttleInput = Mathf.Clamp01(throttleInput);
-        brakeInput = Mathf.Clamp01(brakeInput);
-        handbrakeInput = Mathf.Clamp01(handbrakeInput);
-        
+        ClampInputs();
         FeedRCC();
     }
 
-    private void CheckForVehicleInFront() {
-
-
-        // Raycast forward from the car's position
-        Vector3 raycastStart = transform.position;
-        raycastStart.y = 1f;
-        
-        Vector3 raycastStartLeft = raycastStart;
-        Vector3 raycastStartRight = raycastStart;
-        raycastStartLeft.x = -1.5f;
-        raycastStartRight.x = 1.5f;
-        
-        List<Vector3> vectorList = new List<Vector3>
-        {
-            raycastStart,
-            raycastStartLeft,
-            raycastStartRight
-        };
-
-        foreach (Vector3 raystart in vectorList) {
-            //  If vehicle is in front
-            RaycastHit hit;
-        
-            if (Physics.Raycast(raystart, transform.forward, out hit, 50f, layerMask)) {
-                if (hit.collider.CompareTag("PlayerCar") || hit.collider.CompareTag("AgentCar") || hit.collider.CompareTag("SelfDriving")) {
-                    RCC_CarControllerV3 carControllerV3Target = hit.collider.GetComponentInParent<RCC_CarControllerV3>();
-                    if (carController.speed > carControllerV3Target.speed) {
-                        throttleInput = 0f;
-                        brakeInput = 1f;
-
-                        if (hit.distance < 20) {
-                            Stop();
-                        }
-                        
-                    }
-                }
-            }
-        }
-        
-
-        if (brakeInput > .25f)
-            throttleInput = 0f;
-
-        if (carController.speed < 5f && brakeInput >= .5f) {
-            brakeInput = 0f;
-            handbrakeInput = 1f;
-        }
+    private void ResetInputs()
+    {
+        _steerInput = 0f;
+        _throttleInput = 0f;
+        _brakeInput = 0f;
+        _handbrakeInput = 0f;
     }
 
-    private float Steering() {
-        float targetLaneX = gameManager.GetXLocationForLane(targetLane);
+    private float CalculateThrottle()
+    {
+        if (MaximumSpeed <= 0f)
+            return 0f;
+
+        float speedRatio = Mathf.Clamp01(_carController.speed / MaximumSpeed);
+
+        // At 0% speed: full throttle.
+        // At 100% speed: no throttle.
+        return 1f - speedRatio;
+    }
+
+    private float CalculateSteering()
+    {
+        float targetLaneX = DrivingUtil.GetXLocationForLane(TargetLane, gameObject);
 
         Vector3 carPosition = transform.position;
-        Vector3 targetPosition = new Vector3(targetLaneX, carPosition.y, carPosition.z + 40);
-        Vector3 direction = targetPosition - carPosition;
-        Vector3 forwardVector = transform.forward;
 
-        //TODO - Remove Drawing
-        Debug.DrawRay(carPosition, forwardVector * 40f, Color.yellow);
-        Debug.DrawRay(carPosition, direction, Color.blue);
+        // Road is assumed to be straight along world Z.
+        Vector3 targetPosition = new Vector3(
+            targetLaneX,
+            carPosition.y,
+            carPosition.z + LookAheadDistance
+        );
 
-        direction.Normalize();
+        Vector3 directionToTarget = targetPosition - carPosition;
+        directionToTarget.y = 0f;
 
+        if (directionToTarget.sqrMagnitude < 0.001f)
+            return 0f;
 
-        float dot = Vector3.Dot(forwardVector.normalized, direction.normalized);
-        float angle = Mathf.Acos(dot) * Mathf.Rad2Deg;
-        Vector3 forwardPoint = carPosition + forwardVector * 40;
-        if (transform.position.x > targetLaneX && forwardPoint.x > targetLaneX) {
-            angle *= -1;
+        directionToTarget.Normalize();
+
+        Debug.DrawRay(carPosition, transform.forward * LookAheadDistance, Color.yellow);
+        Debug.DrawRay(carPosition, directionToTarget * LookAheadDistance, Color.blue);
+
+        float signedAngle = Vector3.SignedAngle(
+            transform.forward,
+            directionToTarget,
+            Vector3.up
+        );
+
+        float steer = signedAngle / FullSteerAngle;
+
+        return Mathf.Clamp(steer, -1f, 1f);
+    }
+
+    private void CheckForVehicleInFront()
+    {
+        Vector3[] raycastStarts = GetRaycastStartPositions();
+
+        foreach (Vector3 raycastStart in raycastStarts)
+        {
+            Debug.DrawRay(
+                raycastStart,
+                transform.forward * VehicleDetectionDistance,
+                Color.red
+            );
+
+            if (!Physics.Raycast(
+                    raycastStart,
+                    transform.forward,
+                    out RaycastHit hit,
+                    VehicleDetectionDistance,
+                    _layerMask))
+            {
+                continue;
+            }
+
+            if (!IsVehicle(hit.collider))
+                continue;
+
+            RCC_CarControllerV3 targetCarController =
+                hit.collider.GetComponentInParent<RCC_CarControllerV3>();
+
+            if (targetCarController == null)
+                continue;
+
+            if (_carController.speed <= targetCarController.speed)
+                continue;
+
+            Brake();
+
+            if (hit.distance < EmergencyBrakeDistance)
+                EmergencyBrake();
         }
-        // Just for the thinking process what is needed
-        // if (transform.position.x > targetLaneX && forwardPoint.x < targetLaneX) {
-        //     angle *= 1;
-        // } 
-        // if (transform.position.x < targetLaneX && forwardPoint.x < targetLaneX) {
-        //     angle *= 1;
-        // } 
+    }
 
-        if (transform.position.x < targetLaneX && forwardPoint.x > targetLaneX) {
-            angle *= -1;
+    private Vector3[] GetRaycastStartPositions()
+    {
+        Vector3 center = transform.position;
+        Vector3 left = center - transform.right * SideRayOffset;
+        Vector3 right = center + transform.right * SideRayOffset;
+
+        return new Vector3[]
+        {
+            center,
+            left,
+            right
+        };
+    }
+
+    private bool IsVehicle(Collider collider)
+    {
+        return collider.CompareTag("PlayerCar")
+            || collider.CompareTag("AgentCar")
+            || collider.CompareTag("SelfDriving");
+    }
+
+    private void Brake()
+    {
+        _throttleInput = 0f;
+        _brakeInput = 1f;
+    }
+
+    private void EmergencyBrake()
+    {
+        _throttleInput = 0f;
+        _steerInput = 0f;
+        _brakeInput = 1f;
+
+        // Only use the handbrake when the car is already nearly stopped.
+        if (_carController.speed < StopSpeed)
+        {
+            _brakeInput = 0f;
+            _handbrakeInput = 1f;
+        }
+    }
+
+    private void ClampInputs()
+    {
+        _steerInput = Mathf.Clamp(_steerInput, -1f, 1f);
+        _throttleInput = Mathf.Clamp01(_throttleInput);
+        _brakeInput = Mathf.Clamp01(_brakeInput);
+        _handbrakeInput = Mathf.Clamp01(_handbrakeInput);
+    }
+
+    private void FeedRCC()
+    {
+        if (!_carController.changingGear && !_carController.cutGas)
+        {
+            _carController.throttleInput =
+                _carController.direction == 1
+                    ? _throttleInput
+                    : _brakeInput;
+
+            _carController.brakeInput =
+                _carController.direction == 1
+                    ? _brakeInput
+                    : _throttleInput;
+        }
+        else
+        {
+            _carController.throttleInput = 0f;
+            _carController.brakeInput = 0f;
         }
 
-        return angle / 15;
+        if (_smoothedSteer)
+        {
+            _carController.steerInput = Mathf.Lerp(
+                _carController.steerInput,
+                _steerInput,
+                Time.fixedDeltaTime * 5f
+            );
+        }
+        else
+        {
+            _carController.steerInput = _steerInput;
+        }
+
+        _carController.handbrakeInput = _handbrakeInput;
     }
 
-
-    private void FeedRCC() {
-        // Feeding throttleInput of the RCC.
-        if (!carController.changingGear && !carController.cutGas)
-            carController.throttleInput =
-                (carController.direction == 1 ? Mathf.Clamp01(throttleInput) : Mathf.Clamp01(brakeInput));
-        else
-            carController.throttleInput = 0f;
-
-        if (!carController.changingGear && !carController.cutGas)
-            carController.brakeInput =
-                (carController.direction == 1 ? Mathf.Clamp01(brakeInput) : Mathf.Clamp01(throttleInput));
-        else
-            carController.brakeInput = 0f;
-
-        // Feeding steerInput of the RCC.
-        if (smoothedSteer)
-            carController.steerInput = Mathf.Lerp(carController.steerInput, steerInput, Time.deltaTime * 20f);
-        else
-            carController.steerInput = steerInput;
-
-        carController.handbrakeInput = handbrakeInput;
-    }
-
-
-    private void Stop() {
-        throttleInput = 0f;
-        brakeInput = 0f;
-        steerInput = 0f;
-        handbrakeInput = 1f;
-    }
-
-    private void OnDisable() {
-        //  Disabling external controller of the vehicle on disable.
-        carController.externalController = false;
+    private void OnDisable()
+    {
+        if (_carController != null)
+            _carController.externalController = false;
     }
 }

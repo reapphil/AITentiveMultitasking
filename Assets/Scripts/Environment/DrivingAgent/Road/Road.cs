@@ -1,8 +1,34 @@
+using System;
+using System.Linq;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using UnityEngine;
 using UnityEngine.UIElements;
 using Utils;
 using Random = UnityEngine.Random;
+
+
+public readonly struct RoadContext
+{
+    public readonly int PreviousSpeed;
+    public readonly Lane PreviousLane;
+    public readonly bool IsSignActiveOnRoad;
+    public readonly GameContext GameContext;
+
+    public RoadContext(
+        int previousSpeed,
+        Lane previousLane,
+        bool isSignActiveOnRoad,
+        GameContext gameContext
+        )
+    {
+        PreviousSpeed = previousSpeed;
+        PreviousLane = previousLane;
+        IsSignActiveOnRoad = isSignActiveOnRoad;
+        GameContext = gameContext;
+    }
+}
+
 
 public class Road : MonoBehaviour {
     
@@ -24,6 +50,12 @@ public class Road : MonoBehaviour {
 
     public static int RoadLength { get; set; }
 
+    public event Action<Road> PlayerEntered;
+
+    public event Action<Lane> TargetLaneChanged;
+
+    public event Action<int> TargetSpeedChanged;
+
     public List<Line> LinesToDraw = new List<Line>();
 
     public bool LoggedOptimalLaneChangeEnd = true;
@@ -40,17 +72,15 @@ public class Road : MonoBehaviour {
     
     private Vector3 _roadEndLinePosition;
 
-    private RoadManager _roadManager;
-    
-    private GameManager _gameManager;
+    private RoadContext _roadContext;
 
 
-    public void InitRoadLength(GameManager gameManagerRef) 
+    public void InitRoadLength(GameContext gameContext) 
     {
         RoadLength = RoadTilesAmount * 10;
         
         //gets min needed road length
-        float minRoadLength = 1f * (gameManagerRef.MaxSpeed / 3.6f) + 4.6f * (gameManagerRef.MaxSpeed / 3.6f) + 20f;
+        float minRoadLength = 1f * (gameContext.MaxSpeed / 3.6f) + 4.6f * (gameContext.MaxSpeed / 3.6f) + 20f;
 
         if (RoadLength < minRoadLength) {
             //calculates and sets the min needed road length if the set one is to short
@@ -59,11 +89,12 @@ public class Road : MonoBehaviour {
         }
     }
 
-    public void InitRoads(bool isFirstSpawn,bool overheadSign) {
+    public void InitRoads(RoadContext roadContext) {
+        _roadContext = roadContext;
         Reset();
         PlaceRoadTiles();
         PlaceSpeedSign();
-        PlaceRoadSign(isFirstSpawn,overheadSign);
+        PlaceRoadSign(roadContext.PreviousLane);
     }
 
     public void PlaceSpeedSign() {
@@ -73,15 +104,30 @@ public class Road : MonoBehaviour {
         SpeedSign.gameObject.transform.localPosition = new Vector3(0, 0, newZPosition);
         
         //Get Random Speed Value
-        int steps = ((_gameManager.MaxSpeed - _gameManager.MinSpeed) / _gameManager.Step) + 1;
+        int steps = ((_roadContext.GameContext.MaxSpeed - _roadContext.GameContext.MinSpeed) / _roadContext.GameContext.Step) + 1;
         int randomIndex = Random.Range(0, steps);
-        int randomNumber = _gameManager.MinSpeed + (randomIndex * _gameManager.Step);
+        int randomNumber = _roadContext.GameContext.MinSpeed + (randomIndex * _roadContext.GameContext.Step);
         
         SpeedSign.SetSpeedText(randomNumber);        
     }
 
     public Lane GetActiveLine() {
         return _activeLane;
+    }
+
+    public MonoBehaviour GetObjectOnRoad<T>() where T : MonoBehaviour
+    {
+        var property = this.GetType().GetProperties()
+            .FirstOrDefault(p => p.PropertyType == typeof(T));
+
+        if (property != null)
+        {
+            return property.GetValue(this) as T;
+        }
+        else
+        {
+            throw new InvalidOperationException($"No property of type {typeof(T)} found.");
+        }
     }
 
     // Function to calculate the distance from point P to line segment AB
@@ -170,22 +216,20 @@ public class Road : MonoBehaviour {
         return projectedPoint;
     }
     
-    public void PlaceRoadSign(bool isFirstSpawn, bool signActiveOnRoad) {
+    public void PlaceRoadSign(Lane previousLane, bool isFirstSpawn = true) {
         
-        OverheadSign.gameObject.SetActive(signActiveOnRoad);
-        
-        Lane previousLane = _roadManager.GetPreviousLane(gameObject);
+        OverheadSign.gameObject.SetActive(_roadContext.IsSignActiveOnRoad);
 
-        if (signActiveOnRoad) {
+        if (_roadContext.IsSignActiveOnRoad) {
             
             //Max Possible Length for Lane Switch
-            float laneSwitchLengthMaxSpeed = 1f * (_gameManager.MaxSpeed / 3.6f) + 4.6f * (_gameManager.MaxSpeed / 3.6f);
+            float laneSwitchLengthMaxSpeed = 1f * (_roadContext.GameContext.MaxSpeed / 3.6f) + 4.6f * (_roadContext.GameContext.MaxSpeed / 3.6f);
         
             //Find Random Position in the Available Space
             int newZPosition = (int) Random.Range(isFirstSpawn ? 40f : 10f, RoadLength - laneSwitchLengthMaxSpeed);
 
             OverheadSign.gameObject.transform.localPosition = new Vector3(0, 5, newZPosition);
-            _activeLane = OverheadSign.RandomSigns(previousLane);
+            _activeLane = OverheadSign.AssignRandomSign(previousLane);
         } else {
             _activeLane = previousLane;
         }
@@ -210,11 +254,16 @@ public class Road : MonoBehaviour {
         LoggedOptimalLaneChangeEnd = true;
     }
 
-
-    private void Awake()
+    private void OnEnable()
     {
-        _gameManager = GameManager.Instance;
-        _roadManager = RoadManager.Instance;
+        OverheadSign.TargetLaneChanged += OnTargetLaneChanged;
+        SpeedSign.TargetSpeedChanged += OnTargetSpeedChanged;
+    }
+
+    private void OnDisable()
+    {
+        OverheadSign.TargetLaneChanged -= OnTargetLaneChanged;
+        SpeedSign.TargetSpeedChanged -= OnTargetSpeedChanged;
     }
 
     private void Update()
@@ -223,12 +272,14 @@ public class Road : MonoBehaviour {
         {
             Debug.DrawLine(line.startPosition, line.endPosition, line.color, 1f);
         }
-
+        
+        /**
         if (!LoggedOptimalLaneChangeEnd && _gameManager.CarController.transform.position.z >= _afterOverheadSignLinePosition.z)
         {
             LoggedOptimalLaneChangeEnd = true;
             _gameManager.PerfLogWriter.WriteInfoLine(InfoLineType.OptimalLaneChangeEnd, (float)_activeLane);
         }
+        **/
     }
 
     private void PlaceRoadTiles()
@@ -245,9 +296,18 @@ public class Road : MonoBehaviour {
     {
         if (other.CompareTag("PlayerCar"))
         {
-            _roadManager.MoveLastRoadToFront();
-            _gameManager.SetCurrentRoadSegment(this);
+            PlayerEntered?.Invoke(this);
         }
+    }
+
+    private void OnTargetLaneChanged(Lane lane)
+    {
+        TargetLaneChanged.Invoke(lane);
+    }
+
+    private void OnTargetSpeedChanged(int signSpeed)
+    {
+        TargetSpeedChanged.Invoke(signSpeed);
     }
 
     private void DrawDrivingLanes(Lane previousLane)
@@ -258,8 +318,8 @@ public class Road : MonoBehaviour {
         roadStartPosition.y = 1f;
         signPosition.y = 1f;
 
-        roadStartPosition.x = _gameManager.GetXLocationForLane(previousLane);
-        signPosition.x = _gameManager.GetXLocationForLane(previousLane);
+        roadStartPosition.x = DrivingUtil.GetXLocationForLane(previousLane, gameObject);
+        signPosition.x = DrivingUtil.GetXLocationForLane(previousLane, gameObject);
 
         Vector3 startPosAfterSign = OverheadSign.gameObject.transform.position;
         Vector3 roadEndPosition = gameObject.transform.position;
@@ -267,12 +327,12 @@ public class Road : MonoBehaviour {
         roadEndPosition.z += RoadLength - 5;
         roadEndPosition.y = 1f;
 
-        startPosAfterSign.x = _gameManager.GetXLocationForLane(_activeLane);
-        roadEndPosition.x = _gameManager.GetXLocationForLane(_activeLane);
+        startPosAfterSign.x = DrivingUtil.GetXLocationForLane(_activeLane, gameObject);
+        roadEndPosition.x = DrivingUtil.GetXLocationForLane(_activeLane, gameObject);
 
-        int speedAtSign = (signPosition.z > SpeedSign.gameObject.transform.position.z
+        int speedAtSign = signPosition.z > SpeedSign.gameObject.transform.position.z
             ? SpeedSign.SignSpeed
-            : _roadManager.GetPreviousSpeed(gameObject));
+            : _roadContext.PreviousSpeed;
         signPosition.z += 1f * (speedAtSign / 3.6f);
         startPosAfterSign.z += 4.6f * (speedAtSign / 3.6f);
 

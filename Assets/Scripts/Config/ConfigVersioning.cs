@@ -1,9 +1,11 @@
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using Unity.MLAgents;
 using UnityEngine;
 
 public class ConfigVersioning
@@ -12,8 +14,14 @@ public class ConfigVersioning
     {
         Type baseType = type.GetLowestBaseTypeInHierarchyOf(typeof(ISettings));
 
-        JsonSerializerSettings jsonSerializerSettings = new();
-        jsonSerializerSettings.DefaultValueHandling = DefaultValueHandling.Populate;
+        JsonSerializerSettings jsonSerializerSettings = new()
+        {
+            DefaultValueHandling = DefaultValueHandling.Populate,
+            ContractResolver = new Newtonsoft.Json.Serialization.DefaultContractResolver
+            {
+                NamingStrategy = new Newtonsoft.Json.Serialization.DefaultNamingStrategy()
+            }
+        };
         ISettings settings;
 
         try
@@ -22,12 +30,22 @@ public class ConfigVersioning
         }
         catch (Exception)
         {
-            Dictionary<string, string> members = JsonConvert.DeserializeObject<Dictionary<string, string>>(json);
+            Dictionary<string, string> members;
+
+            try
+            {
+                members = JsonConvert.DeserializeObject<Dictionary<string, string>>(json);
+            }
+            catch (Exception)
+            {
+                members = FlattenJsonToStringDictionary(json);
+            }
+            
             settings = new JsonSettings(0, type, members);
 
             if (members.ContainsKey("decisionPeriod"))
             {
-                settings = new JsonAgentSettings(0, type, members, int.Parse(members["decisionPeriod"]));
+                settings = new JsonAgentSettings(0, type, members, int.Parse(members["decisionPeriod"]), typeof(Task));
             }
 
             return JsonSettingsToSettings((JsonSettings)settings);
@@ -44,6 +62,18 @@ public class ConfigVersioning
         }
     }
 
+    private static Dictionary<string, string> FlattenJsonToStringDictionary(string json)
+    {
+        var result = new Dictionary<string, string>();
+        var jObject = JObject.Parse(json);
+
+        foreach (var property in jObject.Properties())
+        {
+            result[property.Name] = property.Value.ToString();
+        }
+
+        return result;
+    }
 
     private static List<ISettings> JsonSettingsToSettings(JsonSettings jsonSettings)
     {
@@ -154,6 +184,11 @@ public class ConfigVersioning
         return balancingTaskSettings;
     }
 
+    /// <summary>
+    /// Allows to define the supervisorChoice based on jsonSettings.type.Name.
+    /// </summary>
+    /// <param name="jsonSettings"></param>
+    /// <returns></returns>
     private static List<ISettings> JsonSettingsToSupervisorSettings(JsonSettings jsonSettings)
     {
         SupervisorSettings supervisorSettings = new SupervisorSettings();

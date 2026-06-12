@@ -8,8 +8,9 @@
         "ProjectSettings",
         "Environment",
         "Unity.ML-Agents",
-        "Unity.Barracuda",
-        "Util"
+        "Util",
+        "Unity.Sentis",
+        "Unity.InferenceEngine"
     ],
     "includePlatforms": [
         "Editor"

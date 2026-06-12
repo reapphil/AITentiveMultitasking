@@ -9,15 +9,15 @@ The project consists of many game objects (**A**) containing 3D objects and atta
 ## Configuration Elements
 - **(F)** General Settings
   - Mode - Specifies the conditions applied during the user study.
-    - Game Mode Force - The AMS controls the switches, and the user must follow the changes.
-    - Game Mode Notification - Switches are suggested by the supervisor model, but require user confirmation.
-    - Game Mode Suggestion - Switches are recommended by the supervisor model, though the user retains control over the active task.
-    - Default Mode - Used during training and evaluation, allowing the specification of a task agent (H) responsible for solving the task.
+    - Force - The AMS controls the switches, and the user must follow the changes.
+    - Notification - Switches are suggested by the supervisor model, but require user confirmation.
+    - Suggestion - Switches are recommended by the supervisor model, though the user retains control over the active task.
   - Supervisor Choice - Defines what kind of supervisor/AMS should be used.
     - Supervisor Agent - Latest supervisor script allowing to add new custom tasks (generic implementation).
     - Supervisor Agent V1 - Legacy supervisor script that was used during the user study with a tight coupling to the balancing task. Therefore, it does not work if any other task than the balancing task is added and only remains in the project to run the legacy models of the user study.
     - Supervisor Agent Random - Supervisor that works without any model and randomly switches between the tasks. Was e.g. used for the evaluation of the cognitive models.
     - No Support - The user has to decide by themself when to switch (e.g. by pressing the shoulder buttons when using a game-pad or by pressing the tabulator button using a keyboard).
+  - Game Mode - The tasks are solved by the user if true, otherwise by the task-agent. 
 - **(G)** Task Game Objects - Define the tasks of the environment. The tasks can be changed here and they are instantly loaded into the environment (e.g. by adding a third driving task):
 
 <p align="center">

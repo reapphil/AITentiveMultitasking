@@ -8,7 +8,14 @@
 		"trainSupervisor": false,
 		"trainBallAgent": true,
 		"supervisorModelName": "BuildTest\\AUI1.asset",
-		"numberOfPlatforms": 3
+		"ballAgentModelName": "",
+		"focusAgentModelName": "",
+		"numberOfPlatforms": 3,
+		"visualTaskQueueChoice": "None",
+		"visionAgentChoice": "FocusAgent"
+	},
+	"supervisorAgent": {
+		"rewardFunction": "r_0+r_1"
 	},
 	"supervisorSettings": {
 		"mode": "Force",

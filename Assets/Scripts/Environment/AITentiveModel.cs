@@ -1,14 +1,14 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using Unity.Barracuda;
+
 using UnityEngine;
 
 
-[CreateAssetMenu(fileName = "AITentiveModel", menuName = "ScriptableObjects/AITentiveModel")]
+[CreateAssetMenu(fileName = "AITentiveModel", menuName = "AITentive/AITentiveModel")]
 public class AITentiveModel : ScriptableObject
 {
-    public NNModel Model;
+    public Unity.InferenceEngine.ModelAsset Model;
 
     public SupervisorSettings SupervisorSettings;
 

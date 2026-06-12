@@ -8,7 +8,12 @@
 		"ballAgentModelName": "BuildTest\\testABCModels",
 		"focusAgentModelName": "BuildTest\\Focus2.asset",
 		"measurePerformance": false,
-		"numberOfPlatforms": 2
+		"numberOfPlatforms": 2,
+		"visualTaskQueueChoice": "None",
+		"visionAgentChoice": "FocusAgent"
+	},
+	"supervisorAgent": {
+		"rewardFunction": "r_0+r_1"
 	},
 	"supervisorSettings": {
 		"mode": "Force",

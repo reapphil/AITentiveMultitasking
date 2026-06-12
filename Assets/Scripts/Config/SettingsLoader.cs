@@ -19,7 +19,7 @@ public static class SettingsLoader
         var settingsDict = JsonConvert.DeserializeObject<Dictionary<string, JObject>>(json);
         var resultDict = new Dictionary<Type, ISettings>(new TypeEqualityComparer());
 
-        if(settingsDict == null)
+        if (settingsDict == null)
         {
             return resultDict;
         }
@@ -30,11 +30,11 @@ public static class SettingsLoader
 
             foreach (ISettings setting in ConfigVersioning.UnifySettings(kvp.Value.ToString(), type))
             {
-                if(setting.GetType().IsSubclassOf((typeof(JsonSettings))) || setting.GetType() == typeof(JsonSettings))
+                if (setting.GetType().IsSubclassOf((typeof(JsonSettings))) || setting.GetType() == typeof(JsonSettings))
                 {
-                    resultDict[((JsonSettings) setting).type] = setting;
+                    resultDict[((JsonSettings)setting).type] = setting;
                 }
-                else if(resultDict.ContainsKey(setting.GetType()))
+                else if (resultDict.ContainsKey(setting.GetType()))
                 {
                     resultDict[setting.GetType()] = MergeSettings(resultDict[setting.GetType()], setting);
                 }
@@ -72,15 +72,12 @@ public static class SettingsLoader
         {
             object value2 = memberInfo.GetValue(settings2);
             object value1 = memberInfo.GetValue(settings1);
+            bool value1IsDefault = value1 == null || value1.Equals(Util.GetDefault(value1.GetType()));
+            bool value2IsDefault = value2 == null || value2.Equals(Util.GetDefault(value2.GetType()));
 
-            if (value1 == null || (value2 != null && !value2.Equals(Util.GetDefault(value2.GetType()))))
+            if (value1IsDefault && !value2IsDefault || value1 == null)
             {
-                //Overwrite the value only if the value of settings1 is null or the default value if the type would not be nullable. So for instance,
-                //if one value is true and the other is false, the value will be true since the default value of bool is false.
-                if (Nullable.GetUnderlyingType(memberInfo.GetUnderlyingType()) != null && value1 != Util.GetDefault(Nullable.GetUnderlyingType(memberInfo.GetUnderlyingType())))
-                {
-                    memberInfo.SetValue(settings1, value2);
-                }
+                memberInfo.SetValue(settings1, value2);
             }
         }
 

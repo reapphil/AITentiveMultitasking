@@ -12,16 +12,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 9d36d1b2f803e574c82da5f2f1fbcffc, type: 3}
   m_Name: AUIAUI1S5MunifiedD1_ev1_session19_AOD1_DRI0.2NTTT
   m_EditorClassIdentifier: 
-  Model: {fileID: 5022602860645237092, guid: 608126326ac200f41809d817406803ea, type: 3}
+  Model: {fileID: 5022602860645237092, guid: 4c14f1a1ab6093948ace163d54c9a410, type: 3}
   SupervisorSettings:
-    randomSupervisor: 0
+    mode: 
     supervisorChoice: 
-    vectorObservationSize: 0
-    setConstantDecisionRequestInterval: 0
-    decisionRequestIntervalInSeconds: 0
-    decisionRequestIntervalRangeInSeconds: 0
-    difficultyIncrementInterval: 0
-    decisionPeriod: 0
-    advanceNoticeInSeconds: 0
   Type: Supervisor.SupervisorAgent
   DecisionPeriod: 1

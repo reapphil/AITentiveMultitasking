@@ -12,8 +12,15 @@ public class HyperparametersBase : ISettings
     public string? supervisorModelName;
     public float? timeScale;
     public bool? abcSimulation;
+    public bool? useAttentionTimer;
+    public bool? useVisibilityTimer;
+    public string? visualTaskQueueChoice;
+    public string? visionAgentChoice;
     public string focusAgentModelName;
     public bool? saveBehavioralData;
+    public bool? useVisionAgentPerTask;
+    public bool? heuristicModeForVisionAgent;
+    public bool? useConstantAspectRatio;
 
     public HyperparametersBase(HyperparametersBase hyperparametersBase)
     {
@@ -24,6 +31,12 @@ public class HyperparametersBase : ISettings
         this.abcSimulation = hyperparametersBase.abcSimulation;
         this.focusAgentModelName = hyperparametersBase.focusAgentModelName;
         this.saveBehavioralData = hyperparametersBase.saveBehavioralData;
+        this.visualTaskQueueChoice = hyperparametersBase.visualTaskQueueChoice;
+        this.visionAgentChoice = hyperparametersBase.visionAgentChoice;
+        this.useAttentionTimer = hyperparametersBase.useAttentionTimer;
+        this.useVisionAgentPerTask = hyperparametersBase.useVisionAgentPerTask;
+        this.heuristicModeForVisionAgent = hyperparametersBase.heuristicModeForVisionAgent;
+        this.useConstantAspectRatio = hyperparametersBase.useConstantAspectRatio;
     }
 
     public HyperparametersBase() { }
@@ -65,7 +78,6 @@ public class Hyperparameters : HyperparametersBase
     public Hyperparameters(HyperparametersBase source) : base(source) { }
 }
 
-
 /// <summary>
 /// Contains settings that should only be allowed when loaded in the editor but not for evaluation or training.
 /// </summary>
@@ -75,6 +87,7 @@ public class ExperimentSettings : ISettings
     public int version { get; set; }
     public bool? gameMode;
     public bool? aMSSupport;
+    public bool? multiScreen;
     public int? startCountdownAt;
 
     public ExperimentSettings() { }
@@ -103,10 +116,11 @@ public class JsonAgentSettings : JsonSettings, IAgentSettings
     public int? decisionPeriod { get; set; }
     public string baseClassName { get; set; }
 
-    public JsonAgentSettings(int version, Type type, Dictionary<string, string> fields, int? decisionPeriod) : base(version, type, fields)
+    public JsonAgentSettings(int version, Type type, Dictionary<string, string> fields, int? decisionPeriod, Type baseType) : base(version, type, fields)
     {
         this.decisionPeriod = decisionPeriod;
-        this.baseClassName = type.Name;
+        //Debug.Log($"{type}.GetLowestBaseTypeInHierarchyOf({baseType})={type.GetLowestBaseTypeInHierarchyOf(baseType)}");
+        this.baseClassName = type.GetLowestBaseTypeInHierarchyOf(baseType).Name;
     }
 }
 

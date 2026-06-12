@@ -1,3 +1,4 @@
+﻿using Algorithms;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -7,13 +8,20 @@ using Unity.MLAgents.Actuators;
 using Unity.MLAgents.Sensors;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.Haptics;
 using UnityEngine.InputSystem.XR;
+using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
+using UnityEngine.XR;
+using Utils;
 
-public class DrivingAgent : Agent, ITask
+public class DrivingAgent : Task
 {
     [field: SerializeField, Header("Settings"), ProjectAssign]
     public float MaxCarSpeed { get; set; } = 150;
+
+    [field: SerializeField, Tooltip("Visualizes the next car position based on current velocity."), ProjectAssign]
+    public bool ShowProjectedCarPositionOnX { get; set; }
 
     [field: SerializeField, Header("Realistic Car Controller")]
     // public GameObject carPrefab;
@@ -25,30 +33,54 @@ public class DrivingAgent : Agent, ITask
     [field: SerializeField]
     public RoadManager RoadManager { get; set; }
 
-    [field: SerializeField, ProjectAssign]
-    public bool IsAutonomous { get; set; }
-
-    [field: SerializeField, Tooltip("Determines if the supervisor should end its episode if the episode of the task ends"), ProjectAssign]
-    public bool IsTerminatingTask { get; set; } = false;
-
-    [field: SerializeField, Tooltip("The frequency with which the agent requests a decision. A DecisionPeriod of 5 means that the Agent will request " +
-        "a decision every 5 Academy steps."), ProjectAssign]
-    public int DecisionPeriod { get; set; } = 5;
+    [field: SerializeField]
+    public Shader Shader { get; set; }
 
     public float CarSpeed { get; set; } = 0f;
 
-    public bool IsActive { get; set; }
+    public override List<string> IgnoredTagsForVision
+    {
+        get
+        {
+            return new() { "PlayerCar" };
+        }
+    }
 
-    public Queue<float> TaskRewardForSupervisorAgent { get; private set; }
+    public override List<string> TransparentTagsForVision
+    {
+        get
+        {
+            return new() { "Observable" };
+        }
+    }
 
-    public Queue<float> TaskRewardForFocusAgent { get; private set; }
+
+    protected float _projectionTravelTime = 2;
 
 
-    public IStateInformation StateInformation
+    private GameObject _projectedCarPosition;
+
+
+    public override IStateInformation StateInformation
     {
         get
         {
             _drivingStateInformation ??= new DrivingStateInformation();
+
+            _drivingStateInformation.DistanceToNextSpeedSign = GameManager.GetDistanceToNextObject<SpeedSign>(gameObject).GetValueOrDefault();
+            _drivingStateInformation.DistanceToNextOverheadSign = GameManager.GetDistanceToNextObject<OverheadSign>(gameObject).GetValueOrDefault(); 
+            _drivingStateInformation.VelocityX = GetComponent<Rigidbody>().linearVelocity.x;
+            _drivingStateInformation.DistanceToTargetPosition = Vector3.Distance(transform.position, TargetPosition);
+            _drivingStateInformation.DistanceToTargetPositionX = Math.Abs(transform.position.x - TargetPosition.x);
+            _drivingStateInformation.DistanceToTargetSpeed = Mathf.Abs(CarController.speed - GameManager.CurrentTargetSpeed);
+            _drivingStateInformation.WasCurrentTargetLaneObserved = GameManager.WasCurrentTargetLaneObserved;
+            _drivingStateInformation.WasCurrentTargetSpeedObserved = GameManager.WasCurrentTargetSpeedObserved;
+            _drivingStateInformation.WasNextTargetLaneObserved = GameManager.WasNextTargetLaneObserved;
+            _drivingStateInformation.WasNextTargetSpeedObserved = GameManager.WasNextTargetSpeedObserved;
+            _drivingStateInformation.CurrentSpeed = CarController.speed;
+            _drivingStateInformation.TargetSpeed = GameManager.CurrentTargetSpeed;
+            _drivingStateInformation.CurrentXPosition = transform.position.x;
+            _drivingStateInformation.TargetXPosition = TargetPosition.x;
 
             return _drivingStateInformation;
         }
@@ -58,34 +90,50 @@ public class DrivingAgent : Agent, ITask
         }
     }
 
-    public Dictionary<string, double> Performance => new();
 
     protected Vector3 TargetPosition = Vector3.zero;
 
     protected float _steerInput = 0f;
 
+    protected float _brakeInput = 0f;
+
+    protected float _accelerationInput = 0f;
+
+    protected float _handbrakeInput = 0f;
+
+    protected int _stepCountDecisionRequester;
+
+    protected float _fixedUpdateTimer;
+
+    protected const float LANESIGMA = 2f;
+
 
     private DrivingStateInformation _drivingStateInformation;
-
-    private float _accelerationInput = 0f;
-
-    private float _brakeInput = 0f;
-
-    private float _handbrakeInput = 0f;
 
     private int _currentStep = 0;
 
     private Vector2 _currentInput;
 
+    private float? _acceleration = null;
 
-    public void OnMove(InputValue value) 
+    private DrivingMetrics _drivingMetrics;
+
+
+    public override Dictionary<string, double> AccumulatedPerformance => _drivingMetrics != null ? _drivingMetrics.AccumulatedPerformance : null;
+
+    public override void OnMove(InputValue value) 
     {
         _currentInput = value.Get<Vector2>();
     }
 
+    public void OnAccelerate(InputValue value)
+    {
+        _acceleration = value.Get<float>();
+    }
+
     public override void OnEpisodeBegin()
     {
-        base.OnEpisodeBegin();
+        //base.OnEpisodeBegin();
         Debug.Log("Begin Episode");
 
         GameManager.RestartSimulation();
@@ -94,14 +142,22 @@ public class DrivingAgent : Agent, ITask
         _currentStep = 0;
     }
 
-    public void ResetPerformance() { }
+    public override void ResetAccumulatedPerformance() 
+    {
+        _drivingMetrics = new();
+    }
 
     public override void CollectObservations(VectorSensor sensor)
     {
-        AddTrueObservationsToSensor(sensor);
+        sensor.AddObservation(GetComponent<Rigidbody>().linearVelocity.x); //the AMS should learn that this value should be near to 0 in case of a switch
+        sensor.AddObservation(transform.position);
+        sensor.AddObservation(TargetPosition);
+        sensor.AddObservation(CarSpeed);
+        sensor.AddObservation(GameManager.CurrentTargetSpeed);
+        sensor.AddObservation(CarController.engineRPMRaw);
     }
 
-    public override void OnActionReceived(ActionBuffers actionBuffers)
+    public override void OnActionReceivedInternal(ActionBuffers actionBuffers)
     {
         List<dynamic> actions = new();
         var continuousActionsOut = actionBuffers.ContinuousActions;
@@ -115,33 +171,25 @@ public class DrivingAgent : Agent, ITask
         TargetPosition = GameManager.GetClosestPointOnLineSegment(transform.position);
 
         // Move the agent using the action.
-
-        if (IsActive || IsAutonomous)
-        {
-            MoveAgent(actionBuffers.ContinuousActions);
-        }
-
-        float reward = GetReward();
-
-        TaskRewardForFocusAgent.Enqueue(reward);
-        TaskRewardForSupervisorAgent.Enqueue(reward);
-        SetReward(reward);
+        MoveAgent(actionBuffers);
+        SetRewards();
+        _fixedUpdateTimer = 0;
     }
 
-    public void AddTrueObservationsToSensor(VectorSensor sensor)
+    public override void AddTrueObservationsToSensor(VectorSensor sensor)
     {
+        sensor.AddObservation(GetComponent<Rigidbody>().linearVelocity.x); //the AMS should learn that this value should be near to 0 in case of a switch
         sensor.AddObservation(transform.position);
         sensor.AddObservation(TargetPosition);
+        sensor.AddObservation(GameManager.CurrentObservedTargetPosition);
+        sensor.AddObservation(GameManager.GetDistanceToNextObject<OverheadSign>(gameObject).GetValueOrDefault());
         sensor.AddObservation(CarSpeed);
         sensor.AddObservation(GameManager.CurrentTargetSpeed);
+        sensor.AddObservation(GameManager.CurrentObservedTargetSpeed);
+        sensor.AddObservation(GameManager.GetDistanceToNextObject<SpeedSign>(gameObject).GetValueOrDefault());
     }
 
-    public void UpdateDifficultyLevel() { }
-
-    public GameObject GetGameObject()
-    {
-        return gameObject;
-    }
+    public override void UpdateDifficultyLevel() { }
 
     public override void Heuristic(in ActionBuffers actionsOut)
     {
@@ -149,94 +197,106 @@ public class DrivingAgent : Agent, ITask
 
         continuousActionsOut[0] = _currentInput.x;
         continuousActionsOut[1] = _currentInput.y;
+
+        if (_acceleration.HasValue)
+        {
+            continuousActionsOut[1] = _acceleration.Value;
+        }
     }
 
 
+    protected virtual void SetRewards()
+    {
+        float reward = GetReward();
+
+        TaskRewardForFocusAgent.Enqueue((reward, Priority));
+        TaskRewardForSupervisorAgent.Enqueue((reward, Priority));
+        SetReward(reward);
+    }
+
+    protected new void Awake()
+    {
+        base.Awake();
+        _projectedCarPosition = CreateGhostCar(new Vector3(2.5f, 1.5f, 1f), transform.parent, ShowProjectedCarPositionOnX);
+    }
+
     protected override void OnEnable()
     {
-        base.OnEnable();
-        Supervisor.SupervisorAgent.EndEpisodeEvent += CatchEndEpisode;
         GameManager.OnFinishReachedAction += CatchFinishReached;
-        GetComponent<DecisionRequester>().DecisionPeriod = DecisionPeriod;
-        TaskRewardForFocusAgent = new();
-        TaskRewardForSupervisorAgent = new();
+        _stepCountDecisionRequester = 0;
+        _drivingMetrics = new();
+
+        base.OnEnable();
     }
 
     protected override void OnDisable()
     {
         base.OnDisable();
-        Supervisor.SupervisorAgent.EndEpisodeEvent -= CatchEndEpisode;
-        GameManager.OnFinishReachedAction += CatchFinishReached;
+        GameManager.OnFinishReachedAction -= CatchFinishReached;
     }
 
-    protected void FixedUpdate()
+    protected override void OnFixedUpdate()
     {
-        if (transform.localPosition.x > 6.4 || transform.localPosition.x < -6.4 || (_currentStep > 45000 && CarController.speed < 10))
+        if (_currentStep > 45000 && CarController.speed < 10)
         {
-            // "Apply negative rewards only to influencing agents. The driving agent won't learn from such a large negative reward, as episodes only
-            // end when the goal is reached or the car crashes. Initially, only crashes end the episode, so progress would go unrecognized due to the
-            // large penalty."
-            TaskRewardForFocusAgent.Enqueue(-1000);
-            TaskRewardForSupervisorAgent.Enqueue(-1000);
-
-            if (IsTerminatingTask)
-            {
-                ITask.InvokeTermination();
-            }
-            else
-            {
-                EndEpisode();
-            }
-
-            Debug.Log("End Episode: car crashed or step count exceeded.");
+            SetPenalty();
         }
 
+        if (IsActive || IsAutonomous)
+        {
+            if (_stepCountDecisionRequester >= DecisionPeriod)
+            {
+                _stepCountDecisionRequester = 0;
+                RequestDecision();
+            }
+        }
+
+        _projectedCarPosition.transform.position = GetProjectedCarPositionIn(_projectionTravelTime);
+
+        _stepCountDecisionRequester++;
         _currentStep++;
+        _fixedUpdateTimer += Time.fixedDeltaTime;
     }
 
-
-    private void CatchEndEpisode(object sender, bool aborted)
+    protected override void OnUpdate()
     {
-        EndEpisode();
-    }
-
-    private void CatchFinishReached(object sender, bool aborted)
-    {
-        if (IsTerminatingTask)
+        if(_drivingMetrics != null)
         {
-            ITask.InvokeTermination();
-        }
-        else
-        {
-            EndEpisode();
+            _drivingMetrics.TargetLanePosition = TargetPosition.x;
+            _drivingMetrics.TargetSpeed = GameManager.CurrentTargetSpeed;
+            _drivingMetrics.RecordMeasurement(CarSpeed, transform.position.x);
         }
     }
 
-    private void ResetEnvironment()
+    protected virtual float GetReward()
     {
-        RoadManager.InitializeRoad(false);
-
-        RCC.Transport(CarController, new Vector3(GameManager.GetCurrentLaneLocation(gameObject).x, 0.75f, 0f), Quaternion.identity);
-        CarController.Repair();
-    }
-
-    private float GetReward()
-    {
-        float distanceToTargetLaneCenter = Vector3.Distance(transform.position, TargetPosition);
-        float distanceToTargetSpeed = Mathf.Abs(CarSpeed - GameManager.CurrentTargetSpeed);
+        float projectedDistanceToTargetLaneCenter = Math.Abs(GetProjectedCarPositionIn(_projectionTravelTime).x - TargetPosition.x);
+        float laneReward = GaussianReward(projectedDistanceToTargetLaneCenter, LANESIGMA);
 
         float maxDistanceToTargetSpeed = Math.Max(Math.Abs(GameManager.CurrentTargetSpeed), Math.Abs(GameManager.CurrentTargetSpeed - MaxCarSpeed));
-        float maxDistanceToTargetLaneCenter = Math.Max(Math.Abs(TargetPosition.x - transform.parent.position.x - 6.5f), Math.Abs(TargetPosition.x - transform.parent.position.x + 6.5f)); //road with equals 13 with the center at position 0
+        float distanceToTargetSpeed = Mathf.Abs(CarSpeed - GameManager.CurrentTargetSpeed);
+        float normalizedSpeedDistanceReward = (1 - distanceToTargetSpeed / maxDistanceToTargetSpeed);
 
-        //MinMax scaling with a min of 0
-        return (1 - distanceToTargetSpeed / maxDistanceToTargetSpeed) * (1 - distanceToTargetLaneCenter / maxDistanceToTargetLaneCenter);
+        float reward = normalizedSpeedDistanceReward * laneReward;
+        float rpmReward = (CarController.engineRPM - 900) / (7000 * 1000);
+
+        return reward <= 0.0001 ? rpmReward > 0 ? rpmReward : 0 : reward;
     }
 
-    private void MoveAgent(ActionSegment<float> actionBuffersContinuousActions)
+    protected virtual Vector3 GetProjectedCarPositionIn(float seconds)
+    {
+        Vector3 velocity = GetComponent<Rigidbody>().linearVelocity;
+
+        return transform.position + velocity * seconds;
+    }
+
+    protected virtual void AssignAction(ActionBuffers actionBuffers)
     {
         //0 => steering
         //1 => speed
         //2 => break
+
+        var actionBuffersContinuousActions = actionBuffers.ContinuousActions;
 
         _steerInput = actionBuffersContinuousActions[0];
         _accelerationInput = actionBuffersContinuousActions[1];
@@ -247,12 +307,54 @@ public class DrivingAgent : Agent, ITask
         _steerInput = Mathf.Clamp(_steerInput, -1f, 1f) * CarController.direction;
         _accelerationInput = Mathf.Clamp01(_accelerationInput);
         _brakeInput = Mathf.Abs(Mathf.Clamp(_brakeInput, -1, 0f));
+    }
 
+    protected float GaussianReward(float distance, float sigma)
+    {
+        return Mathf.Exp(-(distance * distance) / (2f * sigma * sigma));
+    }
+
+
+    private void OnCollisionEnter(Collision collision)
+    {
+        _drivingMetrics.HasCrashed = true;
+        SetPenalty(collision);
+    }
+
+    private void SetPenalty(Collision collision = null)
+    {
+        TaskRewardForSupervisorAgent.Enqueue((-50, Priority));
+
+        if (collision != null)
+        {
+            Debug.Log($"End Episode, SetPenalty was triggered: car collided with {collision.gameObject.name}.");
+        }
+        else
+        {
+            Debug.Log("End Episode, SetPenalty was triggered.");
+        }
+
+        EndEpisode();
+    }
+
+    private void CatchFinishReached(object sender, bool aborted)
+    {
+        EndEpisode();
+    }
+
+    private void MoveAgent(ActionBuffers actionBuffers)
+    {
+        AssignAction(actionBuffers);
         FeedRCC();
     }
 
     private void FeedRCC()
     {
+        if (!CarController.canControl)
+        {
+            return;
+        }
+
         // Feeding throttleInput of the RCC.
         if (!CarController.changingGear && !CarController.cutGas)
             CarController.throttleInput =
@@ -270,4 +372,32 @@ public class DrivingAgent : Agent, ITask
 
         CarController.handbrakeInput = _handbrakeInput;
     }
+
+    private GameObject CreateGhostCar(Vector3 carSize, Transform parent = null, bool isVisible = true)
+    {
+        var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        go.name = "GhostCar";
+        go.transform.localScale = carSize;
+        if (parent) go.transform.SetParent(parent, false);
+        go.tag = "Observable";
+
+        go.GetComponent<BoxCollider>().isTrigger = true;
+        var rend = go.GetComponent<Renderer>();
+
+        if (!isVisible)
+        {
+            var depthOnly = new Material(Shader);
+            rend.material = depthOnly; // invisible to color, writes depth
+            rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            rend.receiveShadows = false;
+        }
+
+        if (this is not ICRTask)
+        {
+            go.GetComponent<BoxCollider>().enabled = false;
+        }
+
+        return go;
+    }
+
 }

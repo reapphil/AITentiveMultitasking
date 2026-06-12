@@ -24,7 +24,7 @@ namespace Supervisor
 
         int DecisionPeriod { get;}
 
-        bool UseHeuristic { get; }
+        bool UsesHeuristic { get; }
 
         string[] TaskNames { get; }
 
@@ -39,8 +39,6 @@ namespace Supervisor
         int GetPreviousActiveTaskNumber();
 
         void Heuristic(in ActionBuffers actionsOut);
-
-        void Initialize();
 
         void OnActionReceived(ActionBuffers actionBuffers);
 

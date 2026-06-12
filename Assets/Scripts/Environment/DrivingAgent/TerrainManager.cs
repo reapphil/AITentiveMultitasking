@@ -12,8 +12,9 @@ public class TerrainManager : MonoBehaviour
 
     [field: SerializeField]
     public float RightSideRoadX { get; set; } = -4.75f;
-    
-    public static TerrainManager Instance { get; private set; }
+
+    [field: SerializeField]
+    private GameManager GameManager { get; set; }
 
 
     private Transform _spawnContainer;
@@ -25,8 +26,6 @@ public class TerrainManager : MonoBehaviour
     private float _nextTriggerZ = 0f;
 
     private List<GameObject> _activeTerrains = new();
-
-    private GameManager _gameManager;
 
 
     public void Reset() 
@@ -45,23 +44,11 @@ public class TerrainManager : MonoBehaviour
     private void Awake()
     {
         _spawnContainer = gameObject.GetSpawnContainer().transform;
-
-        // Check if instance already exists and if it's not this, then destroy this.
-        if (Instance != null && Instance != this)
-        {
-            Destroy(gameObject);
-            return;
-        }
-
-        Instance = this;
     }
 
     private void Start()
     {
-        _gameManager = GameManager.Instance;
-
         StartPlacing();
-
     }
 
     private void StartPlacing() 
@@ -75,7 +62,7 @@ public class TerrainManager : MonoBehaviour
 
     private void Update() 
     {
-        if (_gameManager.CarController.transform.position.z >= _nextTriggerZ) {
+        if (GameManager.CarController.transform.position.z >= _nextTriggerZ) {
             _nextTriggerZ += _terrainDimensions.y;
             PlaceTerrains();
             RemoveOldestTerrain();

@@ -8,11 +8,16 @@
 		"ballAgentModelName": "BuildTest\\3DBall1.asset",
 		"focusAgentModelName": "BuildTest\\Focus1.asset",
 		"measurePerformance": false,
-		"numberOfPlatforms": 2
+		"numberOfPlatforms": 2,
+		"visualTaskQueueChoice": "None",
+		"visionAgentChoice": "FocusAgent"
+	},
+	"supervisorAgent": {
+		"rewardFunction": "r_0+r_1"
 	},
 	"supervisorSettings": {
 		"mode": "Force",
-		"randomSupervisor": false,
+		"randomSupervisor": true,
 		"vectorObservationSize": 16,
 		"setConstantDecisionRequestInterval": true,
 		"decisionRequestIntervalInSeconds": 0.8,
@@ -37,7 +42,7 @@
 		"numberOfDistanceBins_angle": 12,
 		"numberOfDistanceBins_velocity": 12,
 		"numberOfActionBinsPerAxis": 5,
-		"numberOfTimeBins": 5
+		"numberOfTimeBins": 1
 	},
 	"balancingTaskSettings" : {
 		"isTerminatingTask": true
@@ -47,5 +52,18 @@
 		"numberOfBins": 200,
 		"showBeliefState": false,
 		"numberOfSamples": 300
+	},
+	"focusAgent": {
+		"vectorObservationSize": 132,
+		"displayConfigurations": [
+			{
+				"widthPixel": 3840,
+				"heightPixel": 1080,
+				"diagonalInch": 48.9,
+				"distanceToUserMeter": 0.3
+			}
+		],
+		"distanceBetweenTasksDisplays": 40,
+		"rewardFunction": "r_0+r_1"
 	}
 }

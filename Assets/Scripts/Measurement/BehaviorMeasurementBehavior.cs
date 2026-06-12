@@ -77,8 +77,16 @@ public class BehaviorMeasurementBehavior : MonoBehaviour
     {
         if (SaveBehavioralData)
         {
-            SupervisorAgent = SupervisorAgent.GetSupervisor(gameObject);
-            _behaviourMeasurement = new BehaviorMeasurement(this);
+            SupervisorAgent = SupervisorAgent.GetSupervisor();
+            try
+            {
+                _behaviourMeasurement = new BehaviorMeasurement(this);
+            }
+            catch (NotImplementedException e)
+            {
+                Debug.LogWarning($"Behavioral data logging failed because some tasks do not implement the required methods. {e.Source}: {e.Message}");
+                return;
+            }
 
             ITask.OnAction += _behaviourMeasurement.CollectData;
             SupervisorAgent.OnTaskSwitchCompleted += _behaviourMeasurement.UpdateActiveInstance;
@@ -241,7 +249,7 @@ public class BehaviorMeasurement
         Initialization();
     }
 
-    public void UpdateActiveInstance(double timeBetweenSwitches, ISupervisorAgent supervisorAgent = null, bool isNewEpisode = false)
+    public void UpdateActiveInstance(double timeBetweenSwitches, int targetTask = default, bool isNewEpisode = false, bool wasDecisionRequestedBySystem = false, Switcher switcher = default)
     {
         _timeBetweenSwitches = timeBetweenSwitches;
         _stopWatchLastSwitch.Restart();
@@ -916,7 +924,16 @@ public class BehaviorMeasurement
 
         if (!_isReactionTimeMeasurementActive)
         {
-            Dictionary<int, (int, List<(dynamic, dynamic)>)> averagePerformedActionsDiscretizedSpace = (Dictionary<int, (int, List<(dynamic, dynamic)>)>)task.StateInformation.AveragePerformedActionsDiscretizedSpace.GetValue(bins[..^1]);
+            Dictionary<int, (int, List<(dynamic, dynamic)>)> averagePerformedActionsDiscretizedSpace = null;
+
+            try 
+            {
+                averagePerformedActionsDiscretizedSpace = (Dictionary<int, (int, List<(dynamic, dynamic)>)>)task.StateInformation.AveragePerformedActionsDiscretizedSpace.GetValue(bins[..^1]);
+            }
+            catch (IndexOutOfRangeException e)
+            {
+                Debug.LogError($"Index out of range for array with rank {task.StateInformation.AveragePerformedActionsDiscretizedSpace.Rank} and bin {String.Join("; ", bins[..^1])}: {e.Message}");
+            }
 
             if (averagePerformedActionsDiscretizedSpace.ContainsKey(bins[^1]))
             {

@@ -9,12 +9,14 @@
 		"trainBallAgent": false,
 		"supervisorModelName": "BuildTest\\AUI1.asset",
 		"ballAgentModelName": "BuildTest\\3DBall2.asset",
-		"numberOfPlatforms": 3
+		"numberOfPlatforms": 3,
+		"visualTaskQueueChoice": "None",
+		"visionAgentChoice": "FocusAgent"
 	},
 	"supervisorSettings": {
 		"mode": "Force",
 		"randomSupervisor": false,
-		"vectorObservationSize": 16,
+		"vectorObservationSize": 33,
 		"setConstantDecisionRequestInterval": false,
 		"decisionRequestIntervalInSeconds": 0.5,
 		"decisionRequestIntervalRangeInSeconds": 3,

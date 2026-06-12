@@ -1,31 +1,34 @@
 using Algorithms;
 using MathNet.Numerics;
+using MathNet.Numerics.Distributions;
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using TMPro;
 using Unity.Collections;
 using Unity.Jobs;
+using Unity.MLAgents;
 using Unity.MLAgents.Actuators;
 using Unity.MLAgents.Policies;
 using Unity.MLAgents.Sensors;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using static ObjectIn2DGridProbabilitiesUpdateJob;
 
 
-public class TypingAgentHumanCognition : TypingAgent, ICrTask
+public class TypingAgentHumanCognition : TypingAgent, ICRTask
 {
-    [field: SerializeField]
-    public VisualStateSpace FocusStateSpace { get; set; }
-
-    [field: SerializeField, Tooltip("Visualizes the current belief finger position."), ProjectAssign]
+    [field: SerializeField, Tooltip("Visualizes the current belief finger position."), ProjectAssign(Header = "CR Settings")]
     public bool ShowBeliefState { get; set; }
 
     [field: SerializeField, Tooltip("Observation is active for this agent independent of the focus/supervisor agent."), ProjectAssign]
     public bool FullVision { get; set; } = false;
 
-    [field: SerializeField, Tooltip("If active the observations of the driving agents are provided by the focus- instead of the supervisor agent."), ProjectAssign]
-    public bool UseFocusAgent { get; set; }
+    [field: SerializeField, Tooltip("Use viewport coordinates rather than screen coordinates when calculating distances. Screen coordinates are " +
+    "considered legacy and do not support hardware-independent training, furthermore sigma determination is inaccurate. If you use screen " +
+    "coordinates, training must be performed on the specific device intended for deployment."), ProjectAssign]
+    public bool UseViewportSpace { get; set; } = false;
 
     [field: SerializeField, Tooltip("Defines how much samples should be taken to calculate the probability distributions."), ProjectAssign]
     public int NumberOfSamples { get; set; } = 100;
@@ -36,8 +39,26 @@ public class TypingAgentHumanCognition : TypingAgent, ICrTask
     [field: SerializeField, Tooltip("Specify the number of bins in which the keyboard should be divided."), ProjectAssign]
     public int NumberOfBins { get; set; } = 1000;
 
+    [field: SerializeField, Tooltip("Time needed to start typing after the agent gets active."), ProjectAssign]
+    public float ConstantReactionTime { get; set; } = 0f;
+
+    [field: SerializeField, ProjectAssign]
+    public float X_0 { get; set; } = 0.092f;
+
+    [field: SerializeField, ProjectAssign]
+    public float Y_0 { get; set; } = 0.0018f;
+
+    [field: SerializeField, ProjectAssign]
+    public float Alpha { get; set; } = 0.6f;
+
+    [field: SerializeField, ProjectAssign]
+    public float KAlpha { get; set; } = 0.12f;
+
     [field: SerializeField]
     public RectTransform KeyboardRectTransform { get; set; }
+
+    [field: SerializeField, Tooltip("Testing value for sigma in heuristic mode [-1,1]."), ProjectAssign(Header = "CR Settings")]
+    public float SigmaHeuristic { get; set; } = 0;
 
     public bool IsVisible
     {
@@ -45,25 +66,59 @@ public class TypingAgentHumanCognition : TypingAgent, ICrTask
         {
             return FullVision;
         }
+
+        set => throw new NotImplementedException();
     }
+
+    public override bool IsActive
+    {
+        get
+        {
+            return _isActive;
+        }
+        set
+        {
+            _isActive = value;
+            if (value)
+            {
+                _reactionTimeTimer = 0;
+            }
+        }
+
+    }
+
+
+    private const float OBSERVATIONTYPINGREWARDRATIO = 0.5f;
 
 
     protected char _beliefTarget;
 
     protected string _beliefWrittenAnswer;
 
+    protected float _entropy01;
+
+    protected List<double> _pCorrect;
+
+    protected Vector2 _fingerPosition;
+
+    protected float _movementTime;
+
+    protected ICoordinateConverter _coordinateConverter;
+
+
+    private bool _isActive;
 
     private System.Random _rand;
 
-    private float _movementTime;
-
     private float _movementTimer = 0.0f;
+
+    private float _reactionTimeTimer = 0.0f;
 
     private double[] _fingerLocationProbabilities;
 
     private double[] _fingerLocationProbabilitiesBinSpace;
 
-    private int[] _binOverlabCount;
+    private int[] _binOverlapCount;
 
     private VisualStateSpace _beliefFingerPositionStateSpace;
 
@@ -72,10 +127,6 @@ public class TypingAgentHumanCognition : TypingAgent, ICrTask
     private int _mouseClicked;
 
     private Vector2 _previousMousePosition;
-
-    private Vector2 _fingerScreenPosition;
-
-    private int _unverifiedEntriesCount;
 
     private Vector2 _maxDistanceBetweenButtons;
 
@@ -89,15 +140,15 @@ public class TypingAgentHumanCognition : TypingAgent, ICrTask
 
     private int _stepCount;
 
-    private float _previousTextDistance;
-
     private Vector2 _lastPerformedAction;
 
-    private int _previousNumberOfCorrectLetters;
+    private int _fingerExitCount;
 
-    private float _beliefRewardWithoutProof;
+    private float _lastTypingReward = 0;
 
+    const float _gamma = 0.98f;
 
+    private float _weight = 1f;
 
     /// <summary>
     /// The sensor input for the focus agent must reflect the current uncertainties of the task. In combination with the reward signal, the focus
@@ -106,15 +157,25 @@ public class TypingAgentHumanCognition : TypingAgent, ICrTask
     /// <param name="sensor"></param>
     public void AddBeliefObservationsToSensor(VectorSensor sensor)
     {
-        sensor.AddObservation((float)_fingerLocationProbabilities.Max()); // a low max value indicates a strong uncertainty
-        sensor.AddObservation(_unverifiedEntriesCount);
+        sensor.AddObservation(1 - _entropy01);
+        sensor.AddObservation((float)GetTextCorrectnessProability());
         sensor.AddOneHotObservation((int)GetTarget(_currentQnA.Answer, _beliefWrittenAnswer), 128);
     }
 
-    public override void OnActionReceived(ActionBuffers actionBuffers)
+    public double[] GetLocationProbabilities()
+    {
+        return _fingerLocationProbabilitiesBinSpace;
+    }
+
+    public override void OnActionReceivedInternal(ActionBuffers actionBuffers)
     {
         List<dynamic> actions = new();
         var continuousActionsOut = actionBuffers.ContinuousActions;
+
+        if (IsInvalidAction(actionBuffers))
+        {
+            return;
+        }
 
         Vector2 fingerVelocity = GetFingerVelocity(actionBuffers);
         actions.Add(fingerVelocity);
@@ -128,18 +189,9 @@ public class TypingAgentHumanCognition : TypingAgent, ICrTask
 
         int distance = TextDistance.CalculateLevenshtein(_currentQnA.Answer.ToLower(), AnswerText.text.ToLower());
 
-        AddSupervisorReward(distance);
+        float supervisorReward = GetIntermediateSupervisorAgentRewardForConfiguration();
+        if (supervisorReward != 0) { TaskRewardForSupervisorAgent.Enqueue((supervisorReward, Priority)); }
         CheckEndingConditions(distance);
-    }
-
-    public new void Enter()
-    {
-        //"show" the agent the mistakes he did while typing the answer
-        _beliefWrittenAnswer = AnswerText.text;
-        float reward = GetRewardAfterProofreading();
-        SetReward(reward);
-
-        base.Enter();
     }
 
     /// <summary>
@@ -156,9 +208,9 @@ public class TypingAgentHumanCognition : TypingAgent, ICrTask
 
         continuousActionsOut[0] = mouseVelocity.x;
         continuousActionsOut[1] = mouseVelocity.y;
-        
+
         //random testing value for sigma
-        continuousActionsOut[2] = 10f;
+        continuousActionsOut[2] = SigmaHeuristic;
 
         discreteActionsOut[0] = _mouseClicked;
         _mouseClicked = 0;
@@ -166,32 +218,43 @@ public class TypingAgentHumanCognition : TypingAgent, ICrTask
 
     public override void Initialize()
     {
+        base.Initialize();
+
+        _coordinateConverter = UseViewportSpace ? new ViewportSpaceCoordinateConverter() : new ScreenSpaceCoordinateConverter();
+
         _rand = new System.Random();
         (int, int) dimensions = PositionConverter.GetBinDimensions(KeyboardRectTransform.rect.width, KeyboardRectTransform.rect.height, NumberOfBins);
         NumberOfBins = dimensions.Item1 * dimensions.Item2;
-        _binOverlabCount = CountBinOverlapOccurrences();
     }
 
     public override void OnEpisodeBegin()
     {
         base.OnEpisodeBegin();
 
+        VisionAgent visionAgent = gameObject.GetFirstParentWithEnabledComponent<VisionAgent>();
+        if (visionAgent != null) visionAgent.NullObservationPenalty = 0.5f;
+            
+        Canvas.ForceUpdateCanvases();
+
+        _lastTypingReward = 0;
+        _weight = 0;
         _stepCount = 0;
         _beliefFingerPositionStateSpace = FingerPositionStateSpace.Copy();
         _previousBeliefWrittenAnswer = _beliefWrittenAnswer = "";
-        _previousMousePosition = Input.mousePosition;
-        _unverifiedEntriesCount = 0;
-        _maxDistanceBetweenButtons = FingerPositionStateSpace.GetMaxScreenDistanceBetweenVisualElements() * 1.2f;
-
+        _maxDistanceBetweenButtons = _coordinateConverter.CalculateMaxDistanceBetweenButtons(FingerPositionStateSpace);
         InitializeFingerLocationProbabilities();
 
-        _mouseStartingPosition = Input.mousePosition;
-
-        EpisodeStarted = true;
-        _previousTextDistance = _currentQnA.Answer.Length;
         _lastPerformedAction = Vector2.zero;
-        _previousNumberOfCorrectLetters = 0;
-        _beliefRewardWithoutProof = 0;
+        _pCorrect = new();
+
+        if (this.GetBehaviorType() == BehaviorType.HeuristicOnly)
+        {
+            StartCoroutine(InitMousePositionNextFrame());
+        }
+
+        StartCoroutine(MarkEpisodeStartedNextFrame());
+
+        _fingerExitCount = 0;
     }
 
     public override void CollectObservations(VectorSensor sensor)
@@ -209,40 +272,12 @@ public class TypingAgentHumanCognition : TypingAgent, ICrTask
         sensor.AddOneHotObservation((int)_beliefTarget, 128);
         sensor.AddOneHotObservation(GetButtonCharValue(GetBeliefFingerButton()), 128);
         sensor.AddObservation(GetBeliefFingerPositionKeyboardSpace());
+        sensor.AddObservation(1 - _entropy01);
+        sensor.AddObservation((float)GetTextCorrectnessProability());
 
         Debug.Log(string.Format("OBSERVATION: Finger Belief Position: {0} (Button: {1}), Target: {2}, Distance Between Target and Finger: {3} ({4}), Belief Written Answer: {5}", GetBeliefFingerPositionKeyboardSpace(), GetButtonCharValue(GetBeliefFingerButton()).ToEscapedString(), _beliefTarget, distanceBetweenTargetAndFinger, normDistanceBetweenTargetAndFinger, _beliefWrittenAnswer));
     }
 
-
-    protected float GetBeliefReward()
-    {
-        float reward = 0;
-        int numberOfCorrectLetters = GetNumberOfCorrectLetters(_beliefWrittenAnswer);
-
-        if (_beliefClickedButton == _beliefTarget && _beliefClickedButton != '\x7F')
-        {
-            reward += 0.5f * (numberOfCorrectLetters + 1);
-        }
-        else if (_beliefClickedButton == _beliefTarget && _beliefClickedButton == '\x7F')
-        {
-            reward += 0.5f;
-        }
-        else if (_beliefClickedButton == '\x7F' && numberOfCorrectLetters < _previousNumberOfCorrectLetters)
-        {
-            reward += -0.5f * (_previousNumberOfCorrectLetters + 1);
-        }
-        else
-        {
-            reward += -0.5f;
-        }
-
-        _beliefRewardWithoutProof += reward;
-        _previousNumberOfCorrectLetters = numberOfCorrectLetters;
-
-        Debug.Log(string.Format("Belief Reward: {0}, Belief Clicked Button: {1}, Belief Target: {2}", reward, _beliefClickedButton.ToEscapedString(), _beliefTarget.ToEscapedString()));
-
-        return reward;
-    }
 
     protected virtual Vector2 GetFingerVelocity(ActionBuffers actionBuffers)
     {
@@ -271,12 +306,25 @@ public class TypingAgentHumanCognition : TypingAgent, ICrTask
         }
         else
         {
-            return Mathf.Clamp01(actionBuffers.ContinuousActions[2]);
+            return UseViewportSpace ? ScaleSigma(actionBuffers.ContinuousActions[2]) : Mathf.Clamp01(actionBuffers.ContinuousActions[2]);
         }
+    }
+
+    protected float ScaleSigma(float rawAction)
+    {
+        float minSigma = 0.001f;
+        float maxSigma = 0.3f;
+
+        // Map [-1, 1] to [minSigma, maxSigma]:
+        float t = (rawAction + 1.0f) / 2.0f; // t in [0, 1]
+        float sigma = minSigma + (maxSigma - minSigma) * t;
+
+        return sigma;
     }
 
     protected virtual bool IsMouseMode()
     {
+        BehaviorType behaviorType = gameObject.GetComponent<BehaviorParameters>().BehaviorType;
         return gameObject.GetComponent<BehaviorParameters>().BehaviorType == BehaviorType.HeuristicOnly;
     }
 
@@ -286,7 +334,7 @@ public class TypingAgentHumanCognition : TypingAgent, ICrTask
 
         if (FocusStateSpace.IsActiveElement(target) || IsVisible)
         {
-            distanceBetweenTargetAndFinger = GetScreenPositionInKeyboardCanvasSpace(FingerPositionStateSpace.GetScreenCoordinatesForGameObject(target)) - GetBeliefFingerPositionKeyboardSpace();
+            distanceBetweenTargetAndFinger = _coordinateConverter.ImageToKeyboardCanvasSpace(_coordinateConverter.GetCoordinatesForGameObject(target, FingerPositionStateSpace), KeyboardRectTransform, FingerPositionStateSpace) - GetBeliefFingerPositionKeyboardSpace();
             if ((int)GetButtonCharValue(GetBeliefFingerButton()) == (int)_beliefTarget)
             {
                 distanceBetweenTargetAndFinger = Vector2.zero;
@@ -298,7 +346,7 @@ public class TypingAgentHumanCognition : TypingAgent, ICrTask
 
     protected GameObject GetBeliefFingerButton()
     {
-        GameObject buttonAtFingerLocation = FingerPositionStateSpace.GetGameObjectForScreenCoordinates(GetKeyboardCanvasSpaceInScreenPosition(GetBeliefFingerPositionKeyboardSpace()));
+        GameObject buttonAtFingerLocation = _coordinateConverter.GetGameObjectForCoordinates(_coordinateConverter.KeyboardCanvasToImageSpace(GetBeliefFingerPositionKeyboardSpace(), KeyboardRectTransform, FingerPositionStateSpace), FingerPositionStateSpace);
 
         return buttonAtFingerLocation;
     }
@@ -321,31 +369,6 @@ public class TypingAgentHumanCognition : TypingAgent, ICrTask
         return FocusStateSpace.IsActiveElement(textGameObject) || IsVisible;
     }
 
-    protected Vector2 GetScreenPositionInKeyboardCanvasSpace(Vector3 screenPosition)
-    {
-        Vector2 position;
-        RectTransformUtility.ScreenPointToLocalPointInRectangle(
-            KeyboardRectTransform,
-            screenPosition,
-            FingerPositionStateSpace.Camera,
-            out position
-        );
-
-        return position;
-    }
-
-    protected Vector2 GetKeyboardCanvasSpaceInScreenPosition(Vector3 keyboardCanvasPosition)
-    {
-        Vector3 worldPosition = KeyboardRectTransform.TransformPoint(keyboardCanvasPosition);
-
-        Vector2 position = RectTransformUtility.WorldToScreenPoint(
-            FingerPositionStateSpace.Camera,
-            worldPosition
-        );
-
-        return position;
-    }
-
     protected Vector2[] GetVelocitiesInKeyboardCanvasSpace(Vector2[] screenNorm)
     {
         Vector2[] keyboardNorm = new Vector2[screenNorm.Length];
@@ -361,14 +384,137 @@ public class TypingAgentHumanCognition : TypingAgent, ICrTask
 
     protected Vector2 GetVelocityInKeyboardCanvasSpace(Vector3 screenVelocity)
     {
-        return GetScreenPositionInKeyboardCanvasSpace(screenVelocity) - GetScreenPositionInKeyboardCanvasSpace(Vector3.zero);
+        return _coordinateConverter.ImageToKeyboardCanvasSpace(screenVelocity, KeyboardRectTransform, FingerPositionStateSpace) - _coordinateConverter.ImageToKeyboardCanvasSpace(Vector3.zero, KeyboardRectTransform, FingerPositionStateSpace);
     }
 
     protected Vector2 GetVelocityInScreenSpace(Vector3 keyboardCanvasVelocity)
     {
-        return GetKeyboardCanvasSpaceInScreenPosition(keyboardCanvasVelocity) - GetKeyboardCanvasSpaceInScreenPosition(Vector3.zero);
+        return _coordinateConverter.KeyboardCanvasToImageSpace(keyboardCanvasVelocity, KeyboardRectTransform, FingerPositionStateSpace) - _coordinateConverter.KeyboardCanvasToImageSpace(Vector3.zero, KeyboardRectTransform, FingerPositionStateSpace);
     }
 
+    protected override void OnUpdate()
+    {
+        base.OnUpdate();
+
+        if (this.GetBehaviorType() == BehaviorType.HeuristicOnly && Mouse.current.leftButton.wasPressedThisFrame && _mouseClicked != 1)
+        {
+            _mouseClicked = 1;
+        }
+    }
+
+    protected override void OnFixedUpdate()
+    {
+        if (!EpisodeStarted)
+        {
+            return;
+        }
+        //Debug.Log($"OBSI: _reactionTimeTimer: {_reactionTimeTimer}, _movementTimer: {_movementTimer}, _movementTime: {_movementTime}, RequestDecision: {_movementTimer >= _movementTime && _reactionTimeTimer >= ConstantReactionTime && !IsMouseMode()}, IsActive: {IsActive}");
+
+        _movementTime = _movementTime == float.NaN ? 5 : _movementTime;
+
+        if (IsActive || IsAutonomous)
+        {
+            if (_movementTimer >= _movementTime && _reactionTimeTimer >= ConstantReactionTime && !IsMouseMode())
+            {
+                RequestDecision();
+                _movementTimer = 0.0f;
+            }
+
+            if (IsMouseMode() && ((HasMouseStopedMoving() && _mouseStartingPosition != (Vector2)Mouse.current.position.ReadValue()) || _mouseClicked == 1))
+            {
+                _mouseVelocity = (Vector2)Mouse.current.position.ReadValue() - _mouseStartingPosition;
+                _mouseStartingPosition = Mouse.current.position.ReadValue();
+                RequestDecision();
+            }
+        }
+
+        if (ShowBeliefState)
+        {
+            ShowProbabilities();
+        }
+
+        _movementTimer += Time.fixedDeltaTime;
+
+        UpdateBeliefWrittenAnswer();
+        UpdateFingerPosition();
+
+        //Debug.Log("(float)GetFingerPositionProbability(): " + (float)GetFingerPositionProbability());
+
+        _timeOfEpisode += Time.fixedDeltaTime;
+        _reactionTimeTimer += Time.fixedDeltaTime;
+    }
+
+
+    private bool ClipVelocity(ref Vector2 fingerVelocity)
+    {
+        Vector2 fingerKeyboardPosition = _coordinateConverter.ImageToKeyboardCanvasSpace(_fingerPosition, KeyboardRectTransform, FingerPositionStateSpace);
+        Vector2 fingerKeyboardVelocity = GetVelocityInKeyboardCanvasSpace(fingerVelocity);
+
+        Vector2 clippedFingerKeyboardVelocity = PositionConverter.GetClippedVelocity(KeyboardRectTransform.rect, fingerKeyboardPosition, fingerKeyboardVelocity, 10);
+        fingerVelocity = GetVelocityInScreenSpace(clippedFingerKeyboardVelocity);
+
+        return fingerKeyboardVelocity != clippedFingerKeyboardVelocity;
+    }
+
+    private int GetFingerLocationProbabilityBinForCoordinates(Vector2 coordinates)
+    {
+        return PositionConverter.RectangleCoordinatesToBin(_coordinateConverter.ImageToKeyboardCanvasSpace(coordinates, KeyboardRectTransform, FingerPositionStateSpace), KeyboardRectTransform.rect.width, KeyboardRectTransform.rect.height, NumberOfBins);
+    }
+
+    private Vector2 KeyboardCanvasToBinCenter(Vector2 keyboardCanvasPosition)
+    {
+        return PositionConverter.RectangleCoordinatesToBinCenter(keyboardCanvasPosition, KeyboardRectTransform.rect.width, KeyboardRectTransform.rect.height, NumberOfBins);
+    }
+
+    private int KeyboardCanvasToBin(Vector2 keyboardCanvasPosition)
+    {
+        return PositionConverter.RectangleCoordinatesToBin(keyboardCanvasPosition, KeyboardRectTransform.rect.width, KeyboardRectTransform.rect.height, NumberOfBins);
+    }
+
+    private Vector2 BinToKeyboardCanvas(int bin)
+    {
+        return PositionConverter.BinToRectangleCoordinates(bin, KeyboardRectTransform.rect.width, KeyboardRectTransform.rect.height, NumberOfBins);
+    }
+
+    private void LogMovement(Vector2 fingerVelocity, Vector2 oldFingerVelocity, float sigma)
+    {
+        if (oldFingerVelocity == Vector2.zero)
+        {
+            return;
+        }
+
+        Vector2 fingerKeyboardPosition = _coordinateConverter.ImageToKeyboardCanvasSpace(_fingerPosition, KeyboardRectTransform, FingerPositionStateSpace);
+        Vector2 fingerKeyboardVelocity = GetVelocityInKeyboardCanvasSpace(fingerVelocity);
+
+        float distance = _coordinateConverter.CalculateDistanceCM(fingerVelocity, DisplayConfiguration, FingerPositionStateSpace);
+
+        Debug.Log(string.Format("ACTION: Move finger with velocity {0} ({1}) over a distance of {2} cm and sigma {3} in {4} seconds (VisionAgents factor: {5}).", fingerVelocity, fingerKeyboardVelocity, distance, sigma, _movementTime, GetFingerPositionProbability()));
+    }
+
+    private void LogScreenLeftAllowedArea(Vector2 fingerVelocity)
+    {
+        Vector2 fingerKeyboardPosition = _coordinateConverter.ImageToKeyboardCanvasSpace(_fingerPosition, KeyboardRectTransform, FingerPositionStateSpace);
+        Vector2 fingerKeyboardVelocity = GetVelocityInKeyboardCanvasSpace(fingerVelocity);
+
+        Vector2 clippedFingerKeyboardVelocity = PositionConverter.GetClippedVelocity(KeyboardRectTransform.rect, fingerKeyboardPosition, fingerKeyboardVelocity, 10);
+        Vector2 clippedFingerScreenVelocity = GetVelocityInScreenSpace(clippedFingerKeyboardVelocity);
+
+        Debug.Log(string.Format("Finger left allowed area: {0} (screen space: {1}). Reset finger position to {2} (screen space: {3}).", fingerKeyboardPosition + fingerKeyboardVelocity, _fingerPosition + fingerVelocity, fingerKeyboardPosition + clippedFingerKeyboardVelocity, _fingerPosition + clippedFingerScreenVelocity));
+    }
+
+    private bool IsInvalidAction(ActionBuffers actionBuffers)
+    {
+        foreach (int val in actionBuffers.DiscreteActions)
+        {
+            if (val == -1)
+            {
+                Debug.LogWarning("DiscreteActions equals -1.");
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     private void PerformAction(ActionBuffers actionBuffers)
     {
@@ -376,77 +522,77 @@ public class TypingAgentHumanCognition : TypingAgent, ICrTask
         float sigma = GetFingerSigma(actionBuffers);
         int actionType = actionBuffers.DiscreteActions[0];
 
-        if (IsActive || IsAutonomous)
+        if (actionType == 0)
         {
-            if (actionType == 0)
+            if (fingerVelocity != Vector2.zero)
             {
-                if(fingerVelocity != Vector2.zero)
-                {
-                    MoveFinger(fingerVelocity, sigma);
-                    if (ShowFingerPosition) { ProjectImage(FingerPositionStateSpace, "Finger"); }
-                }
+                MoveFinger(fingerVelocity, sigma);
+                if (ShowFingerPosition) { ProjectImage(FingerPositionStateSpace, "Finger"); }
             }
             else
             {
-                ClickButton();
-                if (!IsTextEncoded())
-                {
-                    _unverifiedEntriesCount = +1;
-                }
-                if (ShowFingerPosition) { ProjectImage(FingerPositionStateSpace, "FingerClick"); }
+                Debug.Log("Finger did not move.");
 
-                float reward = GetBeliefReward();
-                TaskRewardForFocusAgent.Enqueue(reward);
-                AddReward(reward);
+                //add penalty
+                AddReward(_lastTypingReward >= 0 ? -_lastTypingReward : _lastTypingReward);
             }
-
-            _stepCount += fingerVelocity != Vector2.zero || actionType == 1 ? 1 : 0;
         }
+        else
+        {
+            ClickButton();
+
+            if (ShowFingerPosition) { ProjectImage(FingerPositionStateSpace, "FingerClick"); }
+
+            if (GetTrueFingerPosition() != '\n')
+            {
+                _lastTypingReward = GetReward();
+                _weight = 1f;
+
+                AddReward(_lastTypingReward);
+                //Debug.Log($"REWARD: {GetCumulativeReward()}");
+
+                string pCorrectStr = _pCorrect != null
+                    ? "[" + string.Join(", ", _pCorrect.Select(p => p.ToString("F3"))) + "]"
+                    : "null";
+
+                Debug.Log($"Cumulative Reward: {GetCumulativeReward()}");
+
+                /**
+                Debug.Log(
+                    $"TypingReward={typingReward:F6}, " +
+                    $"FingerCertainty={fingerCertainty:F3}, " +
+                    $"TextCorrectProb={GetTextCorrectnessProability():F3}, " +
+                    $"ObsTypingRatio={OBSERVATIONTYPINGREWARDRATIO:F3}, " +
+                    $"focusRewardFactor={focusRewardFactor}, " +
+                    $"FocusReward={focusReward:F6}, " +
+                    $"CumulativeReward={GetCumulativeReward():F3}, " +
+                    $"pCorrect={pCorrectStr:F3}"
+                );
+                **/
+            }
+        }
+
+        float w = (1f - _gamma) * _weight;
+
+        float fingerCertainty = 1f - _entropy01;
+        float textProb = Mathf.Clamp01((float)GetTextCorrectnessProability());
+        float focusRewardFactor = (fingerCertainty + textProb) / 2f;
+        float focusReward = _lastTypingReward >= 0 ? _lastTypingReward * w * focusRewardFactor : _lastTypingReward * w * (1 - focusRewardFactor);
+        TaskRewardForFocusAgent.Enqueue((focusReward, Priority)); 
+
+        _weight *= _gamma;
+        _stepCount += 1;
     }
 
     private void CheckEndingConditions(float distance)
     {
-        if (distance > _currentQnA.Answer.Length + 50 || _stepCount > _currentQnA.Answer.Length * 25)
+        if (distance > _currentQnA.Answer.Length + 50 || _stepCount > _currentQnA.Answer.Length * 100 || (_maxNumberOfActions != 0 && _stepCount >= _maxNumberOfActions))
         {
             Debug.Log(string.Format("End of episode: Levenshtein distance: {0}, step count: {1}", distance, _stepCount));
             SetReward(GetFinalReward());
 
-            if (IsTerminatingTask)
-            {
-                ITask.InvokeTermination();
-            }
-            else
-            {
-                EndEpisode();
-            }
+            EndEpisode();
         }
-    }
-
-    private void AddSupervisorReward(float distance)
-    {
-        if (distance != _previousTextDistance)
-        {
-            TaskRewardForSupervisorAgent.Enqueue(_previousTextDistance - distance);
-        }
-
-        _previousTextDistance = distance;
-    }
-
-    private float GetRewardAfterProofreading()
-    {
-        float reward = TextDistance.GetRewardAfterProofreading(_beliefRewardWithoutProof, _previousBeliefWrittenAnswer.ToLower(), _beliefWrittenAnswer.ToLower(), _currentQnA.Answer.ToLower());
-
-        if (reward == 0)
-        {
-            return 0;
-        }
-
-        Debug.Log(string.Format("PROOFREADING: Target: {0}, Correct Answer: {1}, Belief Written Answer: {2}, Last Pressed Button: {3}, Last Proofed Text: {4}, Belief Reward Without Proof: {5}, Proofreading Reward: {6}, Total Reward: {7}", _beliefTarget.ToEscapedString(), _currentQnA.Answer.ToLower(), _beliefWrittenAnswer, _beliefClickedButton.ToEscapedString(), _previousBeliefWrittenAnswer, _beliefRewardWithoutProof, reward, GetCumulativeReward() + reward));
-
-        _previousBeliefWrittenAnswer = _beliefWrittenAnswer;
-        _beliefRewardWithoutProof = 0;
-
-        return reward;
     }
 
     private float NormalizeValue(float value, float minRange, float maxRange)
@@ -467,9 +613,9 @@ public class TypingAgentHumanCognition : TypingAgent, ICrTask
         {
             if (i == _startingButton)
             {
-                _fingerScreenPosition = FingerPositionStateSpace.GetScreenCoordinatesForGameObjectIndex(i);
+                _fingerPosition = _coordinateConverter.GetCoordinatesForGameObjectIndex(i, FingerPositionStateSpace);
                 _fingerLocationProbabilities[i] = 1;
-                _fingerLocationProbabilitiesBinSpace[PositionConverter.RectangleCoordinatesToBin(GetScreenPositionInKeyboardCanvasSpace(_fingerScreenPosition), KeyboardRectTransform.rect.width, KeyboardRectTransform.rect.height, NumberOfBins)] = 1;
+                _fingerLocationProbabilitiesBinSpace[GetFingerLocationProbabilityBinForCoordinates(_fingerPosition)] = 1;
             }
             else
             {
@@ -478,144 +624,77 @@ public class TypingAgentHumanCognition : TypingAgent, ICrTask
         }
     }
 
-    private void Update()
+    private double GetFingerPositionProbability()
     {
-        if (Input.GetMouseButtonDown(0) && _mouseClicked != 1)
-        {
-            _mouseClicked = 1;
-        }
+        return _fingerLocationProbabilitiesBinSpace[GetFingerLocationProbabilityBinForCoordinates(_fingerPosition)];
     }
 
-    private void FixedUpdate()
+    private double GetTextCorrectnessProability()
     {
-        if(!EpisodeStarted)
-        {
-            return;
-        }
-
-        _movementTime = _movementTime == float.NaN ? 5 : _movementTime;
-
-        if (_movementTimer >= _movementTime && !IsMouseMode())
-        {
-            RequestDecision();
-            _movementTimer = 0.0f;
-        }
-
-        if ((IsMouseMode() && GetMouseMovement() == Vector2.zero && _mouseStartingPosition != (Vector2)Input.mousePosition) || _mouseClicked == 1)
-        {
-            _mouseVelocity = (Vector2)Input.mousePosition - _mouseStartingPosition;
-            _mouseStartingPosition = Input.mousePosition;
-            RequestDecision();
-        }
-
-        if (ShowBeliefState) 
-        {
-            ShowProbabilities();
-        }
-
-        _movementTimer += Time.fixedDeltaTime;
-
-        UpdateBeliefWrittenAnswer();
-        UpdateFingerPosition();
-
-        if (IsTextEncoded())
-        {
-            float reward = GetRewardAfterProofreading();
-            AddReward(reward);
-            TaskRewardForFocusAgent.Enqueue(reward);
-        }
-
-        _timeOfEpisode += Time.fixedDeltaTime;
+        return _pCorrect.Aggregate(1.0, (acc, n) => acc * n);
     }
 
-    private void MoveFinger(Vector2 fingerScreenVelocity, float sigma)
+    private void MoveFinger(Vector2 fingerVelocity, float sigma)
     {
-        Vector2 oldFingerScreenVelocity = fingerScreenVelocity;
-        bool wasClipped = ClippScreenVelocity(ref fingerScreenVelocity);
+        Vector2 oldFingerScreenVelocity = fingerVelocity;
+        bool wasClipped = ClipVelocity(ref fingerVelocity);
 
-        Vector2[] screenNormal = CRUtil.GetNormalDistributionForVelocity(NumberOfSamples, fingerScreenVelocity, sigma, _rand);
+        Vector2[] screenNormal = !UseViewportSpace ? CRUtil.GetNormalDistributionForVelocity(NumberOfSamples, fingerVelocity, sigma, _rand) :  CRUtil.GetNormalDistributionForVelocity(NumberOfSamples, fingerVelocity,  new Vector2(sigma, sigma / (DisplayConfiguration.AspectWidth/ DisplayConfiguration.AspectHeight)), _rand);
 
         if (wasClipped)
         {
             LogScreenLeftAllowedArea(oldFingerScreenVelocity);
             AddReward(-1);
+            _fingerExitCount++;
+
+            if(_fingerExitCount > 5)
+            {
+                HandleTaskTermination();
+            }
+        }
+        else
+        {
+            _fingerExitCount = 0;
         }
 
         //It must be guaranteed that the screen velocity is inside the normal distribution, otherwise it could be the case that the finger
         //location probability of the bin where the finger is located is 0 and an update in case of vision of this bin would not work.
         int pick = _rand.Next(0, screenNormal.Length);
-        fingerScreenVelocity = screenNormal[pick];
-        ClippScreenVelocity(ref fingerScreenVelocity);
-        screenNormal[pick] = fingerScreenVelocity;
+        fingerVelocity = screenNormal[pick];
+        ClipVelocity(ref fingerVelocity);
+        screenNormal[pick] = fingerVelocity;
 
         Vector2[] keyboardNormal = GetVelocitiesInKeyboardCanvasSpace(screenNormal);
 
-        float distance = CRUtil.PixelToCM(fingerScreenVelocity, ScreenWidthPixel, ScreenHightPixel, ScreenDiagonalInch).magnitude * FingerPositionStateSpace.Canvas.scaleFactor; ;
-        _movementTime = GetWHoMovementTime(distance, sigma);
+        float distance = _coordinateConverter.CalculateDistanceCM(fingerVelocity, DisplayConfiguration, FingerPositionStateSpace);
+        _movementTime = GetWHoMovementTime(distance, !UseViewportSpace ? sigma : CRUtil.SigmaToCM(sigma, DisplayConfiguration));
 
         if (_movementTime > 1.5 || _movementTime.Equals(float.NaN))
         {
-            Debug.Log(string.Format("Performed unrealistic behavior: movement time of {0}.", _movementTime));
+            Debug.Log(string.Format("Performed unrealistic behavior: movement time of {0} for sigma {1} and velocity {2}.", _movementTime, sigma, fingerVelocity));
             _movementTime = 0;
             AddReward(-1);
             return;
         }
 
-        LogMovement(fingerScreenVelocity, oldFingerScreenVelocity, sigma);
+        LogMovement(fingerVelocity, oldFingerScreenVelocity, sigma);
 
-        UpdateFingerPosition(fingerScreenVelocity, keyboardNormal);
-    }
-
-    private void LogMovement(Vector2 fingerScreenVelocity, Vector2 oldFingerScreenVelocity, float sigma)
-    {
-        if (oldFingerScreenVelocity == Vector2.zero)
-        {
-            return;
-        }
-
-        Vector2 fingerKeyboardPosition = GetScreenPositionInKeyboardCanvasSpace(_fingerScreenPosition);
-        Vector2 fingerKeyboardVelocity = GetVelocityInKeyboardCanvasSpace(fingerScreenVelocity);
-
-        float distance = CRUtil.PixelToCM(fingerScreenVelocity, ScreenWidthPixel, ScreenHightPixel, ScreenDiagonalInch).magnitude * FingerPositionStateSpace.Canvas.scaleFactor; ;
-
-        Debug.Log(string.Format("ACTION: Move finger with velocity {0} ({1}) over a distance of {2} cm and sigma {3} in {4} seconds.", fingerScreenVelocity, fingerKeyboardVelocity, distance, sigma, _movementTime));
-    }
-
-    private bool ClippScreenVelocity( ref Vector2 fingerScreenVelocity)
-    {
-        Vector2 fingerKeyboardPosition = GetScreenPositionInKeyboardCanvasSpace(_fingerScreenPosition);
-        Vector2 fingerKeyboardVelocity = GetVelocityInKeyboardCanvasSpace(fingerScreenVelocity);
-
-        Vector2 clippedFingerKeyboardVelocity = PositionConverter.GetClippedVelocity(KeyboardRectTransform.rect, fingerKeyboardPosition, fingerKeyboardVelocity, 10);
-        fingerScreenVelocity = GetVelocityInScreenSpace(clippedFingerKeyboardVelocity);
-
-        return fingerKeyboardVelocity != clippedFingerKeyboardVelocity;
-    }
-
-    private void LogScreenLeftAllowedArea(Vector2 fingerScreenVelocity)
-    {
-        Vector2 fingerKeyboardPosition = GetScreenPositionInKeyboardCanvasSpace(_fingerScreenPosition);
-        Vector2 fingerKeyboardVelocity = GetVelocityInKeyboardCanvasSpace(fingerScreenVelocity);
-
-        Vector2 clippedFingerKeyboardVelocity = PositionConverter.GetClippedVelocity(KeyboardRectTransform.rect, fingerKeyboardPosition, fingerKeyboardVelocity, 10);
-        Vector2 clippedFingerScreenVelocity = GetVelocityInScreenSpace(clippedFingerKeyboardVelocity);
-
-        Debug.Log(string.Format("Finger left allowed area: {0} (screen space: {1}). Reset finger position to {2} (screen space: {3}).", fingerKeyboardPosition + fingerKeyboardVelocity, _fingerScreenPosition + fingerScreenVelocity, fingerKeyboardPosition + clippedFingerKeyboardVelocity, _fingerScreenPosition + clippedFingerScreenVelocity));
+        UpdateFingerPosition(fingerVelocity, keyboardNormal);
     }
 
     private void UpdateFingerPosition(Vector2? fingerVelocity = null, Vector2[] normal = null)
     {
-        int fingerScreenPositionBin = PositionConverter.RectangleCoordinatesToBin(GetScreenPositionInKeyboardCanvasSpace(_fingerScreenPosition), KeyboardRectTransform.rect.width, KeyboardRectTransform.rect.height, NumberOfBins);
-        Vector2 fingerScreenPositionNew = fingerVelocity != null ? TransformScreenCoordinateToBinCenter(_fingerScreenPosition) + fingerVelocity.Value : _fingerScreenPosition;
-        int fingerScreenPositionNewBin = PositionConverter.RectangleCoordinatesToBin(GetScreenPositionInKeyboardCanvasSpace(fingerScreenPositionNew), KeyboardRectTransform.rect.width, KeyboardRectTransform.rect.height, NumberOfBins);
+        int fingerScreenPositionBin = GetFingerLocationProbabilityBinForCoordinates(_fingerPosition);
+        Vector2 fingerScreenPositionNew = fingerVelocity != null ? TransformScreenCoordinateToBinCenter(_fingerPosition) + fingerVelocity.Value : _fingerPosition;
+        int fingerScreenPositionNewBin = KeyboardCanvasToBin(_coordinateConverter.ImageToKeyboardCanvasSpace(fingerScreenPositionNew, KeyboardRectTransform, FingerPositionStateSpace));
 
         //Debug.Log(string.Format("Move finger from position {0} (Bin: {1}, Prob: {2}) to {3} (Bin: {4}) {5}", GetScreenPositionInKeyboardCanvasSpace(_fingerScreenPosition), fingerScreenPositionBin, _fingerLocationProbabilitiesBinSpace[fingerScreenPositionBin], GetScreenPositionInKeyboardCanvasSpace(fingerScreenPositionNew), fingerScreenPositionNewBin, this.GetHashCode()));
-        _fingerScreenPosition = fingerScreenPositionNew;
+        _fingerPosition = fingerScreenPositionNew;
 
         int maxIndex = _fingerLocationProbabilitiesBinSpace.ToList().IndexOf(_fingerLocationProbabilities.Max());
-        Vector2 maxPosition = PositionConverter.BinToRectangleCoordinates(maxIndex, KeyboardRectTransform.rect.width, KeyboardRectTransform.rect.height, NumberOfBins);
+        Vector2 maxPosition = BinToKeyboardCanvas(maxIndex);
 
-        GameObject buttonAtFingerLocation = FingerPositionStateSpace.GetGameObjectForScreenCoordinates(_fingerScreenPosition);
+        GameObject buttonAtFingerLocation = _coordinateConverter.GetGameObjectForCoordinates(_fingerPosition, FingerPositionStateSpace);
         FingerPositionStateSpace.ActivateSingleElement(buttonAtFingerLocation);
 
         UpdateBeliefState(normal);
@@ -623,10 +702,10 @@ public class TypingAgentHumanCognition : TypingAgent, ICrTask
 
     private Vector2 TransformScreenCoordinateToBinCenter(Vector2 screenPosition)
     {
-        Vector2 keyboardPosition = GetScreenPositionInKeyboardCanvasSpace(screenPosition);
-        Vector2 centeredKeyboardPosition = PositionConverter.RectangleCoordinatesToBinCenter(keyboardPosition, KeyboardRectTransform.rect.width, KeyboardRectTransform.rect.height, NumberOfBins);
+        Vector2 keyboardPosition = _coordinateConverter.ImageToKeyboardCanvasSpace(screenPosition, KeyboardRectTransform, FingerPositionStateSpace);
+        Vector2 centeredKeyboardPosition = KeyboardCanvasToBinCenter(keyboardPosition);
 
-        return GetKeyboardCanvasSpaceInScreenPosition(centeredKeyboardPosition);
+        return _coordinateConverter.KeyboardCanvasToImageSpace(centeredKeyboardPosition, KeyboardRectTransform, FingerPositionStateSpace);
     }
 
     private void UpdateBeliefState(Vector2[] normal = null)
@@ -649,14 +728,14 @@ public class TypingAgentHumanCognition : TypingAgent, ICrTask
         gameObjectPositions.AddRange(FingerPositionStateSpace.VisualElements.Where(a => a.activeInHierarchy).Select(a => CRUtil.ConvertToGameObjectPosition(a, FingerPositionStateSpace.Camera)).ToArray());
         NativeArray<GameObjectPosition> gameObjectPositionsNative = new NativeArray<GameObjectPosition>(gameObjectPositions.ToArray(), Allocator.TempJob);
 
-        bool isFocusOnFinger = FocusStateSpace.IsActiveElement(_fingerScreenPosition, 10);
+        bool isFocusOnFinger = _coordinateConverter.IsActiveElementAtPosition(_fingerPosition, FocusStateSpace);
 
         ObjectIn2DRectangleLocationProbabilitiesUpdateJob fingerLocationProbabilitiesUpdateJob = new ObjectIn2DRectangleLocationProbabilitiesUpdateJob
         {
             NormalDistributionForVelocity = normalNative,
             CurrentObjectLocationProbabilities = currentFingerLocationProbabilitiesBinSpaceNative,
             ObjectLocationProbabilities = fingerLocationProbabilitiesBinSpaceNative,
-            ObjectPosition = GetScreenPositionInKeyboardCanvasSpace(_fingerScreenPosition),
+            ObjectPosition = _coordinateConverter.ImageToKeyboardCanvasSpace(_fingerPosition, KeyboardRectTransform, FingerPositionStateSpace),
             IsVisibleInstance = isFocusOnFinger || IsVisible,
             RectangleWidth = KeyboardRectTransform.rect.width,
             RectangleHight = KeyboardRectTransform.rect.height,
@@ -674,13 +753,16 @@ public class TypingAgentHumanCognition : TypingAgent, ICrTask
         //Normalize the updated belief b`(s_)
         double sum = _fingerLocationProbabilitiesBinSpace.Sum();
 
-        if(sum != 0)
+        if (sum != 0)
         {
-            for (int p = 0; p < _fingerLocationProbabilitiesBinSpace.Length; p++)
+            for (int i = 0; i < _fingerLocationProbabilitiesBinSpace.Length; i++)
             {
-                _fingerLocationProbabilitiesBinSpace[p] = _fingerLocationProbabilitiesBinSpace[p] / sum;
+                _fingerLocationProbabilitiesBinSpace[i] = _fingerLocationProbabilitiesBinSpace[i] / sum;
             }
-        }else
+
+            _entropy01 = Util.Entropy01(_fingerLocationProbabilities);
+        }
+        else
         {
             Debug.LogWarning("Sum of belief states is zero.");
         }
@@ -712,11 +794,6 @@ public class TypingAgentHumanCognition : TypingAgent, ICrTask
 
     private float GetWHoMovementTime(float distance, float sigma)
     {
-        float x0 = 0.092f;
-        float y0 = 0.0018f;
-        float alpha = 0.6f;
-        float kAlpha = 0.12f;
-
         if (distance == 0)
         {
             return 0;
@@ -727,7 +804,7 @@ public class TypingAgentHumanCognition : TypingAgent, ICrTask
             sigma = 0.01f;
         }
 
-        return (float)(x0 + Math.Pow(kAlpha / Math.Pow(sigma / distance - y0, 1 - alpha), 1 / alpha));
+        return (float)(X_0 + Math.Pow(KAlpha / Math.Pow(sigma / distance - Y_0, 1 - Alpha), 1 / Alpha));
     }
 
     private void UpdateOneHotEncodingBeliefState()
@@ -745,21 +822,29 @@ public class TypingAgentHumanCognition : TypingAgent, ICrTask
             if (_beliefWrittenAnswer.Length > 0 && typedText == "\\x7F")
             {
                 _beliefWrittenAnswer = _beliefWrittenAnswer[..^1];
+
+                if (!_pCorrect.IsNullOrEmpty())
+                {
+                    _pCorrect.RemoveAt(_pCorrect.Count - 1);
+                }
             }
             else if (typedText != "\\x7F")
             {
                 _beliefWrittenAnswer += typedText;
+                _pCorrect.Add(_fingerLocationProbabilities.Max());
             }
         }
-        else if (IsTextEncoded())
+
+        if (IsTextEncoded())
         {
             _beliefWrittenAnswer = AnswerText.text;
+            _pCorrect = _pCorrect.Select(_ => 1.0).ToList();
         }
     }
 
     private void ShowProbabilities()
     {
-        if(_beliefFingerPositionStateSpace != null)
+        if (_beliefFingerPositionStateSpace != null)
         {
             for (int i = 0; i < _beliefFingerPositionStateSpace.VisualElements.Count; i++)
             {
@@ -784,20 +869,40 @@ public class TypingAgentHumanCognition : TypingAgent, ICrTask
 
     private Vector2 GetMouseMovement()
     {
-        Vector2 currentMousePosition = Input.mousePosition;
+        Vector2 currentMousePosition = Mouse.current.position.ReadValue();
         Vector2 delta = currentMousePosition - _previousMousePosition;
         _previousMousePosition = currentMousePosition;
 
         return delta;
     }
 
+    private IEnumerator InitMousePositionNextFrame()
+    {
+        yield return null;
+
+        _mouseStartingPosition = Mouse.current.position.ReadValue();
+        _previousMousePosition = _mouseStartingPosition;
+    }
+
+    private IEnumerator MarkEpisodeStartedNextFrame()
+    {
+        yield return null;
+        EpisodeStarted = true;
+    }
+
+    private bool HasMouseStopedMoving()
+    {
+        return GetMouseMovement() == Vector2.zero;
+    }
+
     private void TransferFingerLocationProbabilitiesFromBinSpaceToVisualSpace()
     {
         _fingerLocationProbabilities = new double[FingerPositionStateSpace.VisualElements.Count];
+        _binOverlapCount ??= CountBinOverlapOccurrences();
 
         for (int i = 0; i < FingerPositionStateSpace.VisualElements.Count; i++)
         {
-            Vector2 rectCenter = GetScreenPositionInKeyboardCanvasSpace(FingerPositionStateSpace.GetScreenCoordinatesForGameObjectIndex(i));
+            Vector2 rectCenter = _coordinateConverter.ImageToKeyboardCanvasSpace(_coordinateConverter.GetCoordinatesForGameObjectIndex(i, FingerPositionStateSpace), KeyboardRectTransform, FingerPositionStateSpace);
             GameObject button = FingerPositionStateSpace.VisualElements[i];
             Vector2 rectSize = button.GetComponent<RectTransform>().rect.size;
             List<int> binsInsideButton = PositionConverter.GetBinsInsideRect(rectCenter, rectSize, KeyboardRectTransform.rect.width, KeyboardRectTransform.rect.height, NumberOfBins);
@@ -805,7 +910,13 @@ public class TypingAgentHumanCognition : TypingAgent, ICrTask
             //foreach (int bin in binsInsideButton.FindAll(x => _fingerLocationProbabilitiesBinSpace[x] != 0)) //TODO: test if I work and if I am faster
             foreach (int bin in binsInsideButton)
             {
-                _fingerLocationProbabilities[i] += _fingerLocationProbabilitiesBinSpace[bin] / _binOverlabCount[bin];
+                _fingerLocationProbabilities[i] += _fingerLocationProbabilitiesBinSpace[bin] / _binOverlapCount[bin];
+                if (_binOverlapCount[bin] == 0)
+                {
+                    Debug.LogWarning($"Bin overlap count for bin {i} is equal to 0!");
+                    _binOverlapCount = CountBinOverlapOccurrences();
+                    TransferFingerLocationProbabilitiesFromBinSpaceToVisualSpace();
+                }
             }
         }
     }
@@ -816,7 +927,7 @@ public class TypingAgentHumanCognition : TypingAgent, ICrTask
 
         for (int i = 0; i < FingerPositionStateSpace.VisualElements.Count; i++)
         {
-            Vector2 rectCenter = GetScreenPositionInKeyboardCanvasSpace(FingerPositionStateSpace.GetScreenCoordinatesForGameObjectIndex(i));
+            Vector2 rectCenter = _coordinateConverter.ImageToKeyboardCanvasSpace(_coordinateConverter.GetCoordinatesForGameObjectIndex(i, FingerPositionStateSpace), KeyboardRectTransform, FingerPositionStateSpace);
             GameObject button = FingerPositionStateSpace.VisualElements[i];
             Vector2 rectSize = button.GetComponent<RectTransform>().rect.size;
             List<int> binsInsideButton = PositionConverter.GetBinsInsideRect(rectCenter, rectSize, KeyboardRectTransform.rect.width, KeyboardRectTransform.rect.height, NumberOfBins);
@@ -828,5 +939,11 @@ public class TypingAgentHumanCognition : TypingAgent, ICrTask
         }
 
         return binCount;
+    }
+
+    protected override void UpdateEnvironmentParameters()
+    {
+        base.UpdateEnvironmentParameters();
+        FullVision = Academy.Instance.EnvironmentParameters.GetWithDefault("FullVision", FullVision ? 1 : 0) > 0.5f;
     }
 }

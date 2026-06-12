@@ -1,3 +1,3 @@
-version https://git-lfs.github.com/spec/v1
-oid sha256:79ec2d0856dbe993377cd09761887d2987c91eb5d7eb401c2daac687c5adf08c
-size 405
+DateTime,PlayerName,EpisodeId,Duration,Drag,AverageDistanceToCenter,Supervisor,ModelName,ResetPlatformToIdentity,FocusActivePlatform,Autonomous,AgentChoice,Aborted
+02.08.2023 13:36:29,player1,1,6.67999458,0.8,3.74038339,True,RandomSupervisor,True,False,False,Ball3DAgentOptimal,False
+02.08.2023 13:36:29,player1,2,7.359994,0.4,2.59978533,True,RandomSupervisor,True,False,False,Ball3DAgentOptimal,False

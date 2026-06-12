@@ -15,7 +15,9 @@
 			"DrivingAgentHumanCognition",
 			"Ball3DAgentHumanCognition"
 		],
-		"taskModels": {}
+		"taskModels": {},
+		"visualTaskQueueChoice": "None",
+		"visionAgentChoice": "FocusAgent"
 	},
 	"supervisorSettings": {
 		"version": 2,
@@ -29,9 +31,12 @@
 	},
 	"typingAgentHumanCognition": {
 		"quizName": "quiztest.csv",
-		"screenWidthPixel": 1920,
-		"screenHightPixel": 1080,
-		"screenDiagonalInch": 27,
+		"DisplayConfiguration": {
+			"WidthPixel": 1920,
+			"HeightPixel": 1080,
+			"DiagonalInch": 14,
+			"DistanceToUserMeter": 0.30
+		},
 		"showBeliefState": true,
 		"fullVision": true,
 		"numberOfSamples": 99,
@@ -60,5 +65,18 @@
 		"showBeliefState": false,
 		"numberOfSamples": 1100,
 		"sigma": 0.7
+	},
+	"focusAgent": {
+		"vectorObservationSize": 132,
+		"displayConfigurations": [
+			{
+				"widthPixel": 3840,
+				"heightPixel": 1080,
+				"diagonalInch": 48.9,
+				"distanceToUserMeter": 0.3
+			}
+		],
+		"distanceBetweenTasksDisplays": 40,
+		"rewardFunction": "r_0+r_1"
 	}
 }

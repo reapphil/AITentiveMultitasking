@@ -51,7 +51,7 @@ This section describes how you get the tool running on your local machine. There
 
 
 ### Prerequisites
-The Project uses Anaconda for open source python distribution. Goto https://www.anaconda.com/ for the installation. Unity can be downloaded at https://unity.com/download. Follow the instructions to install the Unity Hub and choose Unity editor version 2021.3.40f1.
+The Project uses Anaconda for open source python distribution. Goto https://www.anaconda.com/ for the installation. Unity can be downloaded at https://unity.com/download. Follow the instructions to install the Unity Hub and choose Unity editor version 6000.0.23f1.
 
 
 ### Installation
@@ -62,13 +62,13 @@ git clone https://github.com/reapphil/AITentiveMultitasking.git
 The project includes an Anaconda environment setup file describing the necessary libraries and their dependencies. Change the directory to the cloned repository and run the following command to create the virtual environment:
 
 ```
-conda env create -f config/aui.yaml
+conda env create -f config/AITentive.yaml
 ```
 
 The environment can be activated by the following command:
 
 ```
-conda activate aui
+conda activate AITentive
 ```
 
 The installation of the ML-Agents toolkit is still missing. First open the project in the Unity Hub by clicking _Add_ and _Add project from disk_ and select the directory of the cloned repository:
@@ -82,6 +82,7 @@ The installation of the ML-Agents toolkit is still missing. First open the proje
 2. For adding a new custom task into the environment that can be directly handled by the supervisor, check out the [Adding a Custom Task](docs/Adding-a-Custom-Task.md) page.
 3. For a description how to train and evaluate an environment, checkout the [Model Training and Evaluation](docs/Model-Training-and-Evaluation.md) page.
 4. For the results of the user study and how to reproduce them, checkout the [User Study: Results and Setup](docs/User-Study-Results-and-Setup.md) page.
+5. For details on how to perform hyperparameter optimization with Ray Tune, see the [Ray Tune: Hyperparameter Optimization](docs/Ray-Tune-HPO.md) page.
 
 
 ## Authors

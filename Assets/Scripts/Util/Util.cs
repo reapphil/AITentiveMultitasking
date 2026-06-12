@@ -10,9 +10,8 @@ using System.Reflection;
 using System.Text.RegularExpressions;
 using UnityEditor;
 using System.ComponentModel;
-using UnityEngine.Profiling;
-using CsvHelper.Configuration;
-using System.Collections;
+using Newtonsoft.Json;
+
 
 public static class Util
 {
@@ -29,13 +28,17 @@ public static class Util
                                                          supervisorSettings.decisionPeriod,
                                                          GetTaskString(hyperparameters));
         }
-        else
+        else if (supervisorSettings.supervisorChoice.ToLower() != "nosupport")
         {
             result = String.Format("CD{0}DRI{1}DII{2}DP{3}{4}", supervisorSettings.setConstantDecisionRequestInterval.ToString()[0],
                                                          supervisorSettings.decisionRequestIntervalInSeconds,
                                                          supervisorSettings.difficultyIncrementInterval,
                                                          supervisorSettings.decisionPeriod,
                                                          GetTaskString(hyperparameters));
+        }
+        else
+        {
+            result = "nosupport";
         }
 
 
@@ -146,25 +149,17 @@ public static class Util
 
     public static void SaveDataToCSV<T>(string path, List<T> data, bool overwritte = false)
     {
-        var options = new TypeConverterOptions { Formats = new[] { "MM/dd/yyyy hh:mm:ss.fffffff tt" } };
-
-        if (File.Exists(path) && !overwritte)
+        try 
         {
-            WriteToCSV(path, options, data, FileMode.Append);
+            SaveToCSV(path, data, overwritte);
         }
-        else
+        catch (Exception e)
         {
-            try
-            {
-                WriteToCSV(path, options, data, FileMode.Create);
-            }
-            catch (DirectoryNotFoundException)
-            {
-                Debug.Log(string.Format("Directory {0} not found, create new directory.", Path.GetDirectoryName(path)));
-                Directory.CreateDirectory(Path.GetDirectoryName(path));
+            string extension = Path.GetExtension(path);
+            string backupPath = $"{Path.GetFileNameWithoutExtension(path)}{DateTime.Now.ToString("yyyyMMddHHmm")}{extension}";
+            Debug.LogWarning($"Could not save file to path {path}: {e.Message}.\nSave file to {backupPath}.");
 
-                WriteToCSV(path, options, data, FileMode.Create);
-            }
+            SaveToCSV(backupPath, data, overwritte);
         }
     }
 
@@ -252,6 +247,20 @@ public static class Util
         string json = reader.ReadToEnd();
 
         return JsonUtility.FromJson<T>(json);
+    }
+
+    public static T ImportJsonNewtonsoft<T>(string path)
+    {
+        if (!File.Exists(path))
+        {
+            Debug.LogError("File not found: " + path);
+            return default;
+        }
+
+        string json = File.ReadAllText(path);
+        Debug.Log("JSON Read: " + json);
+
+        return JsonConvert.DeserializeObject<T>(json);
     }
 
     public static void ExportJson(string path, object obj)
@@ -446,6 +455,114 @@ public static class Util
         }
     }
 
+    /// <summary>
+    /// Returns a list of random values that sum up to a constant total value.
+    /// </summary>
+    /// <param name="minValue"></param>
+    /// <param name="maxValue"></param>
+    /// <param name="minNumEntries"></param>
+    /// <param name="maxNumEntries"></param>
+    /// <param name="numEntries"></param>
+    /// <returns></returns>
+    /// <exception cref="ArgumentException"></exception>
+    public static List<int> GenerateRandomValues(int minValue, int maxValue, int numEntries)
+    {
+        System.Random rnd = new();
+
+        int totalBudget = (int)((((maxValue - minValue) / 2f) + minValue) * numEntries);
+
+        if (numEntries * minValue > totalBudget || numEntries * maxValue < totalBudget)
+        {
+            throw new ArgumentException("It is not possible to distribute the total priority among the tasks with the given constraints.");
+        }
+
+        List<int> priorities = new List<int>(new int[numEntries]);
+
+        int remainingPriority = totalBudget;
+
+        for (int i = 0; i < numEntries; i++)
+        {
+            int maxAssignable = Math.Min(maxValue, remainingPriority - (numEntries - i - 1) * minValue);
+            int minAssignable = Math.Max(minValue, remainingPriority - (numEntries - i - 1) * maxValue);
+
+            priorities[i] = rnd.Next(minAssignable, maxAssignable + 1);
+            remainingPriority -= priorities[i];
+        }
+
+        return priorities.OrderBy(x => rnd.Next()).ToList(); // Shuffle to randomize order
+    }
+
+    public static float Entropy(double[] probs)
+    {
+        double sum = probs.Sum();
+        if (sum <= 0.0)
+            return 0f; // or throw, depending on your preference
+
+        float entropy = 0f;
+
+        for (int i = 0; i < probs.Length; i++)
+        {
+            // normalize each probability without modifying the input array
+            float p = (float)(probs[i] / sum);
+
+            if (p <= 0f)
+                continue; // contributes 0 to entropy
+
+            float summand = p * MathF.Log(p, 2); // log base 2
+
+            if (float.IsNaN(summand))
+            {
+                UnityEngine.Debug.LogWarning($"Bin {i} with probability {p} leads to NaN value.");
+                continue;
+            }
+
+            entropy += summand;
+        }
+
+        // entropy is <= 0; return positive entropy in bits
+        return -entropy; // [0, log2(N)]
+    }
+
+    public static float Entropy01(double[] probs)
+    {
+        // unnormalized entropy in bits
+        float entropy = Entropy(probs);
+
+        // max entropy for N bins is log2(N)
+        int n = probs.Length;
+        if (n <= 1)
+            return 0f;
+
+        float maxEntropy = MathF.Log(n, 2);
+
+        // normalize to [0,1]
+        return maxEntropy > 0f ? entropy / maxEntropy : 0f;
+    }
+
+
+    private static void SaveToCSV<T>(string path, List<T> data, bool overwritte = false)
+    {
+        var options = new TypeConverterOptions { Formats = new[] { "MM/dd/yyyy hh:mm:ss.fffffff tt" } };
+
+        if (File.Exists(path) && !overwritte)
+        {
+            WriteToCSV(path, options, data, FileMode.Append);
+        }
+        else
+        {
+            try
+            {
+                WriteToCSV(path, options, data, FileMode.Create);
+            }
+            catch (DirectoryNotFoundException)
+            {
+                Debug.Log(string.Format("Directory {0} not found, create new directory.", Path.GetDirectoryName(path)));
+                Directory.CreateDirectory(Path.GetDirectoryName(path));
+
+                WriteToCSV(path, options, data, FileMode.Create);
+            }
+        }
+    }
 
     private static void FlattenArrayRecursive<T>(Array array, int[] indices, int dimension, List<T> flatList)
     {
@@ -547,7 +664,7 @@ public static class Util
     {
         if(data.IsNullOrEmpty())
         {
-            Debug.LogWarning("No data to write to CSV");
+            Debug.LogWarning($"No data to write to CSV {path}.");
             return;
         }
 
@@ -624,7 +741,7 @@ public static class Util
 
         foreach (var thisVar in members)
         {
-            if (thisVar.GetUnderlyingType() == typeof(Dictionary<string, object>) || thisVar.GetUnderlyingType() == typeof(Dictionary<string, double>))
+            if (thisVar.GetUnderlyingType() == typeof(Dictionary<string, object>) || thisVar.GetUnderlyingType() == typeof(Dictionary<string, double>) || thisVar.GetUnderlyingType() == typeof(Dictionary<string, string>))
             {
                 switch(thisVar.GetUnderlyingType())
                 {
@@ -633,6 +750,9 @@ public static class Util
                         break;
                     case Type t when t == typeof(Dictionary<string, double>):
                         WriteDictionaryToHeader<T, double>(csv, thisVar, data);
+                        break;
+                    case Type t when t == typeof(Dictionary<string, string>):
+                        WriteDictionaryToHeader<T, string>(csv, thisVar, data);
                         break;
                 }
             }
@@ -686,7 +806,14 @@ public static class Util
     private static void WriteDictionaryToHeader<T1, T2>(CsvWriter csv, MemberInfo thisVar, List<T1> data)
     {
         List<T1> records = data.Where(x => thisVar.GetValue(x) != null).ToList();
-        Dictionary<string, T2> value = records.Select(x => thisVar.GetValue(x)).First() as Dictionary<string, T2>;
+        var values = records.Select(x => thisVar.GetValue(x));
+
+        if (values.IsNullOrEmpty())
+        {
+            return;
+        }
+
+        Dictionary<string, T2> value = values.First() as Dictionary<string, T2>;
 
         foreach (var key in value.Keys)
         {
@@ -713,11 +840,13 @@ public static class Util
                 {
                     WriteRecordToCSV(csv, thisVar.GetValue(record), local_structure);
                 }
+                /**
                 else
                 {
                     object instance = Activator.CreateInstance(local_structure.First());
                     WriteRecordToCSV(csv, instance, local_structure);
                 }
+                **/
             }
             else if (IsList(thisVar.GetUnderlyingType()))
             {

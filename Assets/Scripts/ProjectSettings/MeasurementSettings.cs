@@ -80,7 +80,7 @@ public class MeasurementSettings : MonoBehaviour
         {
              data = SettingsLoader.LoadSettings(path);
         }
-        catch (DirectoryNotFoundException e)
+        catch (DirectoryNotFoundException)
         {
             path = Path.Combine(GetSubPath(path, "Build"), "..", "Assets", "Settings", SETTINGSFILE);
 

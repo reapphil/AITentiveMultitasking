@@ -11,7 +11,9 @@
 		"ballAgentModelName": "BuildTest\\3DBall.asset",
 		"focusAgentModelName": "BuildTest\\Focus.asset",
 		"measurePerformance": false,
-		"numberOfPlatforms": 2
+		"numberOfPlatforms": 2,
+		"visualTaskQueueChoice": "None",
+		"visionAgentChoice": "FocusAgent"
 	},
 	"supervisorSettings": {
 		"mode": "Force",
@@ -48,5 +50,18 @@
 	},
 	"supervisorAgent": {
 		"rewardFunction": "r_0"
+	},
+	"focusAgent": {
+		"vectorObservationSize": 132,
+		"displayConfigurations": [
+			{
+				"widthPixel": 3840,
+				"heightPixel": 1080,
+				"diagonalInch": 48.9,
+				"distanceToUserMeter": 0.3
+			}
+		],
+		"distanceBetweenTasksDisplays": 40,
+		"rewardFunction": "r_0+r_1"
 	}
 }

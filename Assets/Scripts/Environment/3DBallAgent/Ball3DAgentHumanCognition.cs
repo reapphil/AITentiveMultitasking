@@ -10,9 +10,9 @@ using Unity.Collections;
 using Unity.Jobs.LowLevel.Unsafe;
 using UnityEngine.Assertions;
 
-public class Ball3DAgentHumanCognition : BallAgent, ICrTask
+public class Ball3DAgentHumanCognition : BallAgent, ICRTask
 {
-    [field: SerializeField, Tooltip("Update period of the location probabilities of the Ball."), ProjectAssign(Header = "Human Cognition Model")]
+    [field: SerializeField, Tooltip("Update period of the location probabilities of the _ball."), ProjectAssign(Header = "Human Cognition Model")]
     public float UpdatePeriod { get; set; } = 0.1f;
 
     [field: SerializeField, Tooltip("Defines how much samples should be taken to calculate the probability distributions."), ProjectAssign]
@@ -39,14 +39,9 @@ public class Ball3DAgentHumanCognition : BallAgent, ICrTask
     [field: SerializeField, Tooltip("Specify the number of bins in which the platform should be divided."), ProjectAssign]
     public int NumberOfBins { get; set; } = 1000;
 
-    [field: SerializeField, Tooltip("Visualizes the current belief position of the Ball (gray Ball), the Ball's average velocity based on the defined normal distribution (black line) and the direction of the bin with the highest probability (red line)."), ProjectAssign]
+    [field: SerializeField, Tooltip("Visualizes the current belief position of the _ball (gray _ball), the _ball's average velocity based on the defined normal distribution (black line) and the direction of the bin with the highest probability (red line)."), ProjectAssign]
     public bool ShowBeliefState { get; set; }
 
-    [field: SerializeField, Tooltip("If active the observations of the ballagents are provided by the focus- instead of the supervisor agent."), ProjectAssign]
-    public bool UseFocusAgent { get; set; }
-
-    [field: SerializeField]
-    public VisualStateSpace FocusStateSpace { get; set; }
 
     public override bool IsVisible
     {
@@ -58,7 +53,7 @@ public class Ball3DAgentHumanCognition : BallAgent, ICrTask
             }
             else
             {
-                if (UseFocusAgent)
+                if (UseVisionAgent)
                 {
                     return FocusStateSpace.Encoding[0] == 1;
                 }
@@ -138,6 +133,11 @@ public class Ball3DAgentHumanCognition : BallAgent, ICrTask
         }
     }
 
+    public double[] GetLocationProbabilities()
+    {
+        return _ballLocationProbabilities;
+    }
+
     public override void CollectObservations(VectorSensor sensor)
     {
         base.CollectObservations(sensor);
@@ -147,9 +147,9 @@ public class Ball3DAgentHumanCognition : BallAgent, ICrTask
         sensor.AddObservation(_averageVelocity);
     }
 
-    public override void OnActionReceived(ActionBuffers actionBuffers)
+    public override void OnActionReceivedInternal(ActionBuffers actionBuffers)
     {
-        base.OnActionReceived(actionBuffers);
+        base.OnActionReceivedInternal(actionBuffers);
 
         _ballRb.WakeUp();
 
@@ -170,8 +170,8 @@ public class Ball3DAgentHumanCognition : BallAgent, ICrTask
         //divided by the radius of the platform (which is 5)
         float reward = 1 - curDist / 5;
 
-        TaskRewardForFocusAgent.Enqueue(reward);
-        TaskRewardForSupervisorAgent.Enqueue(reward);
+        TaskRewardForFocusAgent.Enqueue((reward, Priority));
+        TaskRewardForSupervisorAgent.Enqueue((reward, Priority));
         SetReward(reward);
     }
 
@@ -208,8 +208,10 @@ public class Ball3DAgentHumanCognition : BallAgent, ICrTask
     }
 
 
-    protected void Awake()
+    protected new void Awake()
     {
+        base.Awake();
+
         Assert.AreEqual(this.transform.localScale.z, this.transform.localScale.x);
 
         //+1 to allow Ball fall off the platform
@@ -226,7 +228,6 @@ public class Ball3DAgentHumanCognition : BallAgent, ICrTask
     protected override void OnEnable()
     {
         base.OnEnable();
-        Supervisor.SupervisorAgent.EndEpisodeEvent += ResetBallLocationProbabilities;
         Supervisor.SupervisorAgent.OnTaskSwitchTo += ResetUpdateTime;
         Supervisor.SupervisorAgent.OnTaskSwitchFrom += SetSourceBallAgent;
     }
@@ -234,7 +235,6 @@ public class Ball3DAgentHumanCognition : BallAgent, ICrTask
     protected override void OnDisable()
     {
         base.OnDisable();
-        Supervisor.SupervisorAgent.EndEpisodeEvent -= ResetBallLocationProbabilities;
         Supervisor.SupervisorAgent.OnTaskSwitchTo -= ResetUpdateTime;
         Supervisor.SupervisorAgent.OnTaskSwitchFrom -= SetSourceBallAgent;
     }
@@ -259,7 +259,7 @@ public class Ball3DAgentHumanCognition : BallAgent, ICrTask
     }
 
 
-    private void FixedUpdate()
+    protected override void OnFixedUpdate()
     {
         base.AddForceToBall();
         base.PropagateTaskCompletion();
@@ -281,6 +281,15 @@ public class Ball3DAgentHumanCognition : BallAgent, ICrTask
         _oldDistributionPersistenceTimer += Time.fixedDeltaTime;
     }
 
+    protected override void PropagateTaskCompletion()
+    {
+        if (HasLost())
+        {
+            ResetBallLocationProbabilities();
+            EndEpisode();
+        }
+    }
+
     private void ResetUpdateTime(ITask task)
     {
         if (this.Equals(task))
@@ -297,7 +306,7 @@ public class Ball3DAgentHumanCognition : BallAgent, ICrTask
         }
     }
 
-    private void ResetBallLocationProbabilities(object sender, bool aborted)
+    private void ResetBallLocationProbabilities()
     {
         InitializeBallLocationProbabilities(_numberOfBins, _platformRadius);
     }
@@ -360,13 +369,13 @@ public class Ball3DAgentHumanCognition : BallAgent, ICrTask
         if (IsVisible)
         {
             //_estimatedVelocity = _ballRb.velocity * (UpdatePeriod + UpdatePeriod * UpdatePeriod);
-            _estimatedVelocity = _ballRb.velocity * UpdatePeriod;
+            _estimatedVelocity = _ballRb.linearVelocity * UpdatePeriod;
             _currentSigmaMean = SigmaMean;
         }
         else
         {
             //Vector3 currentVelocity = _ballRb.velocity * (UpdatePeriod + UpdatePeriod * UpdatePeriod);
-            Vector3 currentVelocity = _ballRb.velocity * UpdatePeriod;
+            Vector3 currentVelocity = _ballRb.linearVelocity * UpdatePeriod;
 
             //adding inaccuracy every step the focus is not on the platform
             NormalDistribution normalDistributionMeanX = new NormalDistribution(_estimatedVelocity.x, _currentSigmaMean);

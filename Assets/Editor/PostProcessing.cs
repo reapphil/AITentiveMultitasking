@@ -4,10 +4,10 @@ using System.IO;
 using UnityEngine;
 using NUnit.Framework;
 using System;
-using Unity.Barracuda;
 using UnityEditor;
 using Unity.MLAgents;
 using System.Linq;
+using Unity.InferenceEngine;
 
 public class PostProcessing
 {
@@ -30,7 +30,7 @@ public class PostProcessing
         Dictionary<Type, ISettings> settings = SettingsLoader.LoadSettings(confFile);
 
         CreateAITentiveModel(modelPath, settings, "SupervisorAgent", "AUI");
-        CreateAITentiveModel(modelPath, settings, "FocusAgent");
+        CreateAITentiveModel(modelPath, settings, "FocusAgent", "Focus");
         EnrichTaskModels(modelPath, settings);
     }
 
@@ -43,7 +43,7 @@ public class PostProcessing
         {
             Debug.Log(string.Format("Enriching model for task {0}.", task));
 
-            string baseType = Util.GetType(task).GetLowestBaseTypeInHierarchyOf(typeof(Agent)).Name;
+            string baseType = Util.GetType(task).GetLowestBaseTypeInHierarchyOf(typeof(Agent)) == typeof(Task) ? Util.GetType(task).GetLowestBaseTypeInHierarchyOf(typeof(Task)).Name : Util.GetType(task).GetLowestBaseTypeInHierarchyOf(typeof(Agent)).Name;
 
             if (!taskModels.ContainsKey(baseType) && !loadedModels.Contains(baseType))
             {
@@ -70,7 +70,7 @@ public class PostProcessing
         }
 
         AssetDatabase.ImportAsset(newPath);
-        NNModel asset = AssetDatabase.LoadAssetAtPath(newPath, typeof(NNModel)) as NNModel;
+        ModelAsset asset = AssetDatabase.LoadAssetAtPath(newPath, typeof(ModelAsset)) as ModelAsset;
 
         aITentiveModel.Model = asset;
         aITentiveModel.Type = baseType;
@@ -79,6 +79,7 @@ public class PostProcessing
         if (settings.ContainsKey(typeof(SupervisorSettings)))
         {
             aITentiveModel.SupervisorSettings = (SupervisorSettings)settings[typeof(SupervisorSettings)];
+            aITentiveModel.DecisionPeriod = baseType == "SupervisorAgent" ? aITentiveModel.SupervisorSettings.decisionPeriod.GetValueOrDefault() : aITentiveModel.DecisionPeriod;
         }
 
         AssetDatabase.CreateAsset(aITentiveModel, string.Format("{0}.asset", onnxFile != null ? GetModelPath(modelPath, onnxFile) : GetModelPath(modelPath, baseType)));

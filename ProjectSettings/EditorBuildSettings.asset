@@ -4,5 +4,13 @@
 EditorBuildSettings:
   m_ObjectHideFlags: 0
   serializedVersion: 2
-  m_Scenes: []
-  m_configObjects: {}
+  m_Scenes:
+  - enabled: 1
+    path: Assets/Scenes/SupervisorML.unity
+    guid: 211d33738b95f34438b173d73f8927de
+  m_configObjects:
+    com.unity.dt.app-ui: {fileID: 11400000, guid: 1b1c20d82303e4b5781c3ef50ac1449f,
+      type: 2}
+    com.unity.input.settings: {fileID: 11400000, guid: 257c1bc506c2644448e56976f993dc08,
+      type: 2}
+  m_UseUCBPForAssetBundles: 0

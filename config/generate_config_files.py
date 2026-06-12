@@ -283,44 +283,59 @@ def __generateFileName(param):
 
 
     if ac == 'o' or full_vision:
-        filename = "EnvA{}DP{}R{}A{}T{}TB{}.json".format(                   __get_identifier(param, "['autonomous']"),
-                                                                            __get_identifier(param, "['decisionPeriod']"),
-                                                                            __get_identifier(param, "['resetPlatformToIdentity']"),
+        filename = "EnvA{}DP{}R{}A{}T{}TB{}.json".format(                   __get_identifier(search_multilevel_directory(param, "autonomous", ["supervisorSettings"])),
+                                                                            __get_identifier(search_multilevel_directory(param, "decisionPeriod", ["supervisorSettings"])),
+                                                                            __get_identifier(search_multilevel_directory(param, "resetPlatformToIdentity", ["supervisorSettings"])),
                                                                             ac,
-                                                                            __get_identifier(param, "['trainSupervisor']"), 
-                                                                            __get_identifier(param, "['trainBallAgent']"))
+                                                                            __get_identifier(search_multilevel_directory(param, "trainSupervisor", ["supervisorSettings"])), 
+                                                                            __get_identifier(search_multilevel_directory(param, "trainBallAgent", ["supervisorSettings"])))
     else:
-        filename = "EnvF{}A{}DP{}R{}A{}T{}TB{}N{}NS{}S{}SM{}U{}O{}RT{}OD{}.json".format(__get_identifier(param, "['ball3DAgentHumanCognitionSettings']['useFocusAgent']"),
-                                                                            __get_identifier(param, "['autonomous']"),
-                                                                            __get_identifier(param, "['decisionPeriod']"),
-                                                                            __get_identifier(param, "['resetPlatformToIdentity']"),
+        filename = "EnvF{}A{}DP{}R{}A{}T{}TB{}N{}NS{}S{}SM{}U{}O{}RT{}OD{}.json".format(__get_identifier(search_multilevel_directory(param, "useFocusAgent", ["supervisorSettings"])),
+                                                                            __get_identifier(search_multilevel_directory(param, "autonomous", ["supervisorSettings"])),
+                                                                            __get_identifier(search_multilevel_directory(param, "decisionPeriod", ["supervisorSettings"])),
+                                                                            __get_identifier(search_multilevel_directory(param, "resetPlatformToIdentity", ["supervisorSettings"])),
                                                                             ac,
-                                                                            __get_identifier(param, "['trainSupervisor']"), 
-                                                                            __get_identifier(param, "['trainBallAgent']"), 
-                                                                            __get_identifier(param, "['ball3DAgentHumanCognitionSettings']['numberOfBins']"), 
-                                                                            __get_identifier(param, "['ball3DAgentHumanCognitionSettings']['numberOfSamples']"), 
-                                                                            __get_identifier(param, "['ball3DAgentHumanCognitionSettings']['sigma']"), 
-                                                                            __get_identifier(param, "['ball3DAgentHumanCognitionSettings']['sigmaMean']"), 
-                                                                            __get_identifier(param, "['ball3DAgentHumanCognitionSettings']['updatePeriode']"), 
-                                                                            __get_identifier(param, "['ball3DAgentHumanCognitionSettings']['observationProbability']"),
-                                                                            __get_identifier(param, "['ball3DAgentHumanCognitionSettings']['constantReactionTime']"),
-                                                                            __get_identifier(param, "['ball3DAgentHumanCognitionSettings']['oldDistributionPersistenceTime']"))
+                                                                            __get_identifier(search_multilevel_directory(param, "trainSupervisor", ["supervisorSettings"])), 
+                                                                            __get_identifier(search_multilevel_directory(param, "trainBallAgent", ["supervisorSettings"])), 
+                                                                            __get_identifier(search_multilevel_directory(param, "numberOfBins", ["supervisorSettings"])), 
+                                                                            __get_identifier(search_multilevel_directory(param, "numberOfSamples", ["supervisorSettings"])), 
+                                                                            __get_identifier(search_multilevel_directory(param, "sigma", ["supervisorSettings"])), 
+                                                                            __get_identifier(search_multilevel_directory(param, "sigmaMean", ["supervisorSettings"])), 
+                                                                            __get_identifier(search_multilevel_directory(param, "updatePeriode", ["supervisorSettings"])), 
+                                                                            __get_identifier(search_multilevel_directory(param, "observationProbability", ["supervisorSettings"])),
+                                                                            __get_identifier(search_multilevel_directory(param, "constantReactionTime", ["supervisorSettings"])),
+                                                                            __get_identifier(search_multilevel_directory(param, "oldDistributionPersistenceTime", ["supervisorSettings"])))
 
     return filename
 
 
-def __get_identifier(param, key):
-    try:
-        value = eval("param"+key)
-
-        if isinstance(value, bool):
-            return str(value)[0].lower()
-        if isinstance(value, numbers.Number):
-            return value
-        if isinstance(value, str):
-            return value[0]
-    except:
+def __get_identifier(value):
+    if isinstance(value, bool):
+        return str(value)[0].lower()
+    if isinstance(value, numbers.Number):
+        return value
+    if isinstance(value, str) and value != "":
+        return value[0]
+    else:
         return "_"
+
+
+def search_multilevel_directory(directory, search_key, restricted_keys):
+    def search_recursive(sub_directory, current_level):
+        if current_level in restricted_keys:
+            return None
+
+        for key, value in sub_directory.items():
+            if key == search_key:
+                return value
+            elif isinstance(value, dict):
+                result = search_recursive(value, current_level + 1)
+                if result is not None:
+                    return result
+
+        return None
+
+    return search_recursive(directory, 0)
 
 
 if __name__ == '__main__':

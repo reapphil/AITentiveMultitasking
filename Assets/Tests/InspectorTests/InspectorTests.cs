@@ -28,7 +28,7 @@ public class InspectorTests
     }
 
     [TearDown]
-    public void TeardDown()
+    public void TearDown()
     {
         SceneManagement.RestoreScene(_sceneBackupPath);
     }
@@ -36,7 +36,7 @@ public class InspectorTests
     [Test]
     public void GetProjectAssignFieldsForSupervisorTest()
     {
-        List<(Component, FieldInfo)> projectAssignFields = _projectSettings.GetProjectAssignFieldsForSupervisor();
+        List<(Component, FieldInfo)> projectAssignFields = ProjectManager.GetProjectAssignFieldsForSupervisor();
 
         (Component, FieldInfo) playerName = projectAssignFields.Find(x => x.Item2.Name.Contains("PlayerName"));
         playerName.Item2.SetValue(playerName.Item1, "Test");
@@ -53,7 +53,7 @@ public class InspectorTests
     [Test]
     public void GetProjectAssignFieldsForTasksTest()
     {
-        List<(Component, FieldInfo)> projectAssignFields = _projectSettings.GetProjectAssignFieldsForTasks();
+        List<(Component, FieldInfo)> projectAssignFields = ProjectManager.GetProjectAssignFieldsForTaskPrefabs();
 
         projectAssignFields.FindAll(x => x.Item2.Name.Contains("IsAutonomous")).ForEach(x => x.Item2.SetValue(x.Item1, true));
         projectAssignFields.FindAll(x => x.Item2.Name.Contains("IsTerminatingTask")).ForEach(x => x.Item2.SetValue(x.Item1, true));

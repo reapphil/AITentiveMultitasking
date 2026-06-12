@@ -12,7 +12,8 @@
         "Unity.Barracuda",
         "Config",
         "Environment",
-        "Unity.ML-Agents"
+        "Unity.ML-Agents",
+        "Validator"
     ],
     "includePlatforms": [
         "Editor"

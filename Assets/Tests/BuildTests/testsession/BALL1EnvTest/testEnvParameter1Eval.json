@@ -10,7 +10,9 @@
 		"supervisorModelName": "BuildTest\\AUI1.asset",
 		"ballAgentModelName": "BuildTest\\3DBal11.asset",
 		"focusAgentModelName": "BuildTest\\Focus1.asset",
-		"numberOfPlatforms": 3
+		"numberOfPlatforms": 3,
+		"visualTaskQueueChoice": "None",
+		"visionAgentChoice": "FocusAgent"
 	},
 	"supervisorSettings": {
 		"mode": "Force",

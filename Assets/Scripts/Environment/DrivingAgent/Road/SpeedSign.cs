@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
+using Utils;
 
 public class SpeedSign : MonoBehaviour {
 
@@ -15,11 +16,11 @@ public class SpeedSign : MonoBehaviour {
     [field: SerializeField]
     public int SignSpeed { get; set; } = 100;
 
+    public event Action<int> TargetSpeedChanged;
 
-    private GameManager _gameManager;
 
-
-    public void SetSpeedText(int speed) {
+    public void SetSpeedText(int speed) 
+    {
         SignSpeed = speed;
         SpeedSignText.text = "" + speed;
         SpeedSignText2.text = "" + speed;
@@ -30,7 +31,7 @@ public class SpeedSign : MonoBehaviour {
     {
         if (other.CompareTag("PlayerCar")) 
         {
-            GameManager.Instance.UpdateCurrentTargetSpeed(SignSpeed);
+            TargetSpeedChanged?.Invoke(SignSpeed);
         }
     }
 }

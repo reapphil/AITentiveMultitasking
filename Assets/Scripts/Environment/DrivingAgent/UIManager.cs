@@ -19,14 +19,17 @@ public class UIManager : MonoBehaviour {
     }
     
     private void Update() {
-        
+
+        /**
+         * Class is not in use, therefore the input logic is not changed to the new input system until this class could get handy.
         if (Input.GetKeyDown(KeyCode.Escape) && !pauseMenuPanel.activeSelf) {
             PauseGame();
         } else if (Input.GetKeyDown(KeyCode.Escape) && pauseMenuPanel.activeSelf) {
             ResumeGame();
         }
+        **/
     }
-    
+
     private void PauseGame() {
         pauseMenuPanel.SetActive(true);
         Time.timeScale = 0f;

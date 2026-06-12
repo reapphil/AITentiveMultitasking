@@ -309,13 +309,13 @@ public static class PositionConverter
 
     public static List<int> GetCrossedBins1DList(float velocity, int bin, int numberOFBins, float rangeMin, float rangeMax)
     {
-        List<int> result = new();
+        List<int> result = new() { bin };
 
         float binSize = (rangeMax - rangeMin) / numberOFBins;
 
-        int numberOfCrossedBins = (int)(Math.Abs(velocity) / binSize);
+        int numberOfCrossedBins = (int)Math.Round((Math.Abs(velocity) / binSize));
 
-        if (bin == 0 && velocity > 0)
+        if (bin == 0 && velocity < 0)
         {
             for (int i = 1; i <= numberOfCrossedBins; i++)
             {
@@ -323,12 +323,17 @@ public static class PositionConverter
             }
         }
 
-        if (bin == numberOFBins - 1 && velocity < 0)
+        if (bin == numberOFBins - 1 && velocity > 0)
         {
             for (int i = numberOFBins - 2; i + 1 >= numberOFBins - numberOfCrossedBins; i--)
             {
                 result.Add(i);
             }
+        }
+
+        if (result.Count == 0)
+        {
+            result.Add(bin);
         }
 
         return result;
@@ -340,9 +345,9 @@ public static class PositionConverter
 
         float binSize = (rangeMax - rangeMin) / numberOFBins;
 
-        int numberOfCrossedBins = (int)(Math.Abs(velocity) / binSize);
+        int numberOfCrossedBins = (int)Math.Round((Math.Abs(velocity) / binSize));
 
-        if (bin == 0 && velocity > 0)
+        if (bin == 0 && velocity < 0)
         {
             for (int i = 1; i <= numberOfCrossedBins; i++)
             {
@@ -350,12 +355,17 @@ public static class PositionConverter
             }
         }
 
-        if (bin == numberOFBins - 1 && velocity < 0)
+        if (bin == numberOFBins - 1 && velocity > 0)
         {
             for (int i = numberOFBins - 2; i + 1 >= numberOFBins - numberOfCrossedBins; i--)
             {
                 result.Add(i);
             }
+        }
+
+        if (numberOfCrossedBins == 0)
+        {
+            result.Add(bin);
         }
 
         return result;
@@ -487,6 +497,13 @@ public static class PositionConverter
         return bin * binSize + binSize / 2;
     }
 
+    public static float ContinuousValueToBinCenter(float value, float range, int numberOfBins)
+    {
+        int bin = ContinuousValueToBin(value, range, numberOfBins);
+
+        return BinToContinuousValue(bin, range, numberOfBins);
+    }
+
     /// <summary>
     /// Discretization of continuous float to discrete bin
     /// </summary>
@@ -525,16 +542,11 @@ public static class PositionConverter
             return 0;
         }
 
-        if (value > max)
-        {
-            return numberOfBins - 1;
-        }
-
         float range = max - min;
 
-        float binSize = range / numberOfBins;
-
-        int bin = (int)((value - min) / binSize);
+        int bin = (int)(((value - min) / range) * numberOfBins);
+        if (bin == numberOfBins)
+            bin = numberOfBins - 1;
 
         return ResolveBinOutOfRangeBurst(bin, numberOfBins);
     }
@@ -553,6 +565,13 @@ public static class PositionConverter
         float binSize = range / numberOfBins;
 
         return (bin * binSize + binSize / 2) + min;
+    }
+
+    public static float ContinuousValueToBinCenter(float value, float min, float max, int numberOfBins)
+    {
+        int bin = ContinuousValueToBin(value, min, max, numberOfBins);
+
+        return BinToContinuousValue(bin, min, max, numberOfBins);
     }
 
     /// <summary>
@@ -697,13 +716,9 @@ public static class PositionConverter
 
     private static int ResolveBinOutOfRangeBurst(int bin, int numberOfBins)
     {
-        if (bin < 0)
+        if (bin < 0 || bin >= numberOfBins)
         {
-            return 0;
-        }
-        else if (bin >= numberOfBins)
-        {
-            return numberOfBins - 1;
+            return -1;
         }
 
         return bin;

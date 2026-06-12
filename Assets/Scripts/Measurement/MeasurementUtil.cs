@@ -1,11 +1,39 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
 public static class MeasurementUtil
 {
-    public static Tuple<int, int> GetTuple(int a, int b)
+    /// <summary>
+    /// Facilitates saving two distinct tasks to the same position in a CSV file. Without this consideration, the structure could be altered, 
+    /// potentially resulting in an error.
+    /// </summary>
+    /// <param name="a"></param>
+    /// <param name="b"></param>
+    /// <param name="tasks"></param>
+    /// <returns>Returns an ordered tuple in case tasks[a] and tasks[b] are not equal, a tuple with the lowest number of the given types otherwise.</returns>
+    public static Tuple<int, int> GetOrderedTaskTupleFileLevel(int a, int b, ITask[] tasks)
+    {
+        if (a == -1 || tasks[a].GetType() == tasks[b].GetType())
+        {
+            int i = GetLowestIndexOfType(tasks[b].GetType(), tasks);
+            return new Tuple<int, int>(i, i);
+        }
+
+        return GetOrderedTaskTupleSwitchLevel(a, b, tasks);
+    }
+
+    /// <summary>
+    /// Facilitates saving two distinct tasks to the same position in a CSV file. Without this consideration, the structure could be altered, 
+    /// potentially resulting in an error.
+    /// </summary>
+    /// <param name="a"></param>
+    /// <param name="b"></param>
+    /// <param name="tasks"></param>
+    /// <returns>Returns an ordered tuple.</returns>
+    public static Tuple<int, int> GetOrderedTaskTupleSwitchLevel(int a, int b, ITask[] tasks)
     {
         return new Tuple<int, int>(Math.Min(a, b), Math.Max(a, b));
     }
@@ -39,5 +67,10 @@ public static class MeasurementUtil
     public static (Type, Type) GetMeasurementTuple(Type t1, Type t2)
     {
         return t1.Name[0] < t2.Name[0] ? (t1, t2) : (t2, t1);
+    }
+
+    private static int GetLowestIndexOfType(Type type, ITask[] tasks)
+    {
+        return tasks.ToList().FindIndex(x => x.GetType() == type);
     }
 }

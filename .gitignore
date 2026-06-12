@@ -68,6 +68,9 @@ crashlytics-build.properties
 !/Scores/CDTDRI0.8R1GD0.2NDFDII100DP5
 !/Scores/*.py
 !/Scores/*.ipynb
+!/Scores/AutoUI26/
+/Scores/AutoUI26/*
+!/Scores/AutoUI26/*.ipynb
 
 
 #----------PYTHON----------
@@ -163,7 +166,34 @@ config/pools/*
 config/logs/*
 
 # models trained on another machine
-Assets/Models/extern/*
+Assets/Models/*
+
+# Public-release model files
+!Assets/Models/BuildTest/
+!Assets/Models/BuildTest/**
+!Assets/Models/BuildTest.meta
+
+!Assets/Models/AUI.asset
+!Assets/Models/AUI.asset.meta
+!Assets/Models/AUI.onnx
+!Assets/Models/AUI.onnx.meta
+!Assets/Models/BallAgent2D/
+!Assets/Models/BallAgent2D/**
+!Assets/Models/BallAgent2D.meta
 
 # model log files
 run_logs/
+events.out.tfevents.*
+
+# ray tune output
+Assets/Ray/*
+
+# archives
+*.zip
+*.zip.meta
+
+# Modoium
+Assets/Modoium/*
+
+#Nuget
+Assets/Packages/*

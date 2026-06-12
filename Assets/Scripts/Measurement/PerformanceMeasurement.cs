@@ -28,7 +28,7 @@ public class PerformanceMeasurement : MonoBehaviour
     public int MaxNumberEpisodes { get; set; } = 0;
 
     [field: SerializeField, Tooltip("Lower boundary for the measurement of the _scores. Episodes with a lower score are not recorded."), ProjectAssign]
-    public int MinimumScoreForMeasurement { get; set; } = 20;
+    public int MinimumDurationForMeasurement { get; set; } = 20;
 
     [field: SerializeField]
     public bool IsTrainingMode { private get; set; }
@@ -56,9 +56,11 @@ public class PerformanceMeasurement : MonoBehaviour
 
     private string _dateTime;
 
-    private List<Score> _scores;
+    private BufferedCsvWriter<Score> _accumulatedScores;
 
-    private Dictionary<Tuple<int, int>, List<SwitchingData>> _switchingData;
+    private BufferedCsvWriter<Score> _taskScores;
+
+    private Dictionary<Tuple<int, int>, BufferedCsvWriter<SwitchingData>> _switchingData;
 
     private List<ITask> _tasksActionReceivedFrom;
 
@@ -74,7 +76,15 @@ public class PerformanceMeasurement : MonoBehaviour
 
     private int _sourceTask;
 
+    private bool _wasDecisionRequestedBySystem;
+
     private int _switchingId;
+
+    private Dictionary<Type, int> _completedEpisodesBeforeUpdate;
+
+    private Dictionary<Type, HashSet<string>> _performanceVariables;
+
+    private bool _savePerformanceOnTaskLevel;
 
 
     private void OnEnable()
@@ -82,17 +92,30 @@ public class PerformanceMeasurement : MonoBehaviour
         if (!IsTrainingMode)
         {
             Debug.Log("Performance will be collected...");
+            _savePerformanceOnTaskLevel = _supervisorAgent.VisualTaskQueue.gameObject.activeInHierarchy && _supervisorAgent.VisualTaskQueue.enabled;
 
-            Supervisor.SupervisorAgent.EndEpisodeEvent += AddPerformanceOfEpisode;
+            Supervisor.SupervisorAgent.EndEpisodeEvent += AddPerformanceOfSupervisorEpisode;
             Supervisor.SupervisorAgent.OnTaskSwitchCompleted += CreateSwitchingData;
-            ITask.OnAction += AddSwitchingData;
+            if (_supervisorAgent.Mode == Mode.Suggestion) { VisualTaskQueue.OnTaskSwitch += CreateSwitchingData; }
+
+            if (_supervisorAgent.Tasks.Length > 1)
+            {
+                ITask.OnAction += AddSwitchingData;
+            }
+            else
+            {
+                ITask.OnAction += AddStateInformationData;
+            }
+
             ITask.OnAction += ValidateSwitchingData;
+
+            if (_savePerformanceOnTaskLevel) { Task.OnEndEpisode += AddPerformanceOfTaskEpisode; }
         }
 
         if (!MeasurePerformance && !IsAbcSimulation)
         {
             MaxNumberEpisodes = 0;
-            MinimumScoreForMeasurement = 0;
+            MinimumDurationForMeasurement = 0;
             FileNameForScores = "scores.csv";
         }
     }
@@ -101,55 +124,45 @@ public class PerformanceMeasurement : MonoBehaviour
     {
         if (!IsTrainingMode)
         {
-            Supervisor.SupervisorAgent.EndEpisodeEvent -= AddPerformanceOfEpisode;
+            Supervisor.SupervisorAgent.EndEpisodeEvent -= AddPerformanceOfSupervisorEpisode;
             Supervisor.SupervisorAgent.OnTaskSwitchCompleted -= CreateSwitchingData;
-            ITask.OnAction -= AddSwitchingData;
-            ITask.OnAction -= ValidateSwitchingData;
+            if (_supervisorAgent.Mode == Mode.Suggestion) { VisualTaskQueue.OnTaskSwitch -= CreateSwitchingData; }
 
-            if (IsAbcSimulation)
+            if (_supervisorAgent.Tasks.Length > 1)
             {
-                Util.SaveDataToCSV(Path.Combine(Util.GetScoreDataPath(), string.Format("{0}{1}", SimulationId, FileNameForScores)), _scores, true);
-
-                if (SwitchingDataIsValid())
-                {
-                    foreach (KeyValuePair<Tuple<int, int>, List<SwitchingData>> entry in _switchingData)
-                    {
-                        Util.SaveDataToCSV(Path.Combine(Util.GetScoreDataPath(), string.Format("{0}{1}{2}_{3}", SimulationId, "switching", MeasurementUtil.GetTupleName(entry.Key, _tasks), FileNameForScores)), entry.Value, true);
-                    }
-                }
+                ITask.OnAction -= AddSwitchingData;
             }
             else
             {
-                Util.SaveDataToCSV(Path.Combine(_pathScores, FileNameForScores), _scores);
-
-                if (SwitchingDataIsValid())
-                {
-                    foreach (KeyValuePair<Tuple<int, int>, List<SwitchingData>> entry in _switchingData)
-                    {
-                        Util.SaveDataToCSV(Path.Combine(_pathSwitchingData, String.Format("{0}{1}_{2}", "switching", MeasurementUtil.GetTupleName(entry.Key, _tasks), FileNameForScores)), entry.Value);
-                    }
-                }
+                ITask.OnAction -= AddStateInformationData;
             }
+
+            ITask.OnAction -= ValidateSwitchingData;
+
+            DisposeData();
+
+            if (_savePerformanceOnTaskLevel) { Task.OnEndEpisode -= AddPerformanceOfTaskEpisode; }
         }
     }
 
     private void Awake()
     {
         _dateTime = DateTime.Now.ToString();
-        _scores = new List<Score>();
-        _supervisorAgent = SupervisorAgent.GetSupervisor(gameObject);
+        _supervisorAgent = SupervisorAgent.GetSupervisor();
         _behaviorParameters = this.GetComponent<Unity.MLAgents.Policies.BehaviorParameters>();
-        _switchingData = new Dictionary<Tuple<int, int>, List<SwitchingData>>();
         _tasksActionReceivedFrom = new();
+        _completedEpisodesBeforeUpdate = new();
+        _performanceVariables = new();
 
         LogToFile.LogPropertiesFieldsOfObject(this);
     }
 
     private void Start()
     {
+        InitPaths();
+        InitData();
         _switchingId = 1;
         _tasks = _supervisorAgent.Tasks;
-        InitPaths();
 
         _sourceTask = _targetTask = _supervisorAgent.GetActiveTaskNumber();
 
@@ -163,6 +176,23 @@ public class PerformanceMeasurement : MonoBehaviour
                 Debug.Log("MaxNumberEpisodes already reached, quit application.");
                 Core.Exit();
             }
+        }
+    }
+
+    private void InitData()
+    {
+        _accumulatedScores = IsAbcSimulation ? new(Path.Combine(Util.GetScoreDataPath(), string.Format("{0}{1}", SimulationId, FileNameForScores)), true, 1) : new(Path.Combine(_pathScores, FileNameForScores), false, 1);
+        _taskScores = IsAbcSimulation ? new(Path.Combine(Util.GetScoreDataPath(), string.Format("{0}task{1}", SimulationId, FileNameForScores)), true, 1) : new(Path.Combine(_pathScores, "task" + FileNameForScores), false, 1);
+        _switchingData = new Dictionary<Tuple<int, int>, BufferedCsvWriter<SwitchingData>>();
+    }
+
+    private void DisposeData()
+    {
+        _accumulatedScores.Dispose();
+        _taskScores.Dispose();
+        foreach (var writer in _switchingData.Values)
+        {
+            writer.Dispose();
         }
     }
 
@@ -203,48 +233,70 @@ public class PerformanceMeasurement : MonoBehaviour
         return axis;
     }
 
-    private void CreateSwitchingData(double timeBetweenSwitches, Supervisor.ISupervisorAgent supervisorAgent, bool isNewEpisode)
+    private void CreateSwitchingData(double timeBetweenSwitches, int targetTask, bool isNewEpisode, bool wasDecisionRequestedBySystem, Switcher switcher)
     {
-        _sourceTask = _targetTask;
-        _targetTask = supervisorAgent.GetActiveTaskNumber();
+        int sourceTask = _targetTask;
 
-        if(_sourceTask == _targetTask)
+        if (sourceTask == targetTask)
         {
             return;
         }
 
-        Tuple<int, int> tuple = MeasurementUtil.GetTuple(_sourceTask, _targetTask);
+        _sourceTask = _targetTask;
+        _targetTask = targetTask;
+        _wasDecisionRequestedBySystem = wasDecisionRequestedBySystem;
 
-        IStateInformation stateInformationA = _tasks[tuple.Item1].StateInformation;
-        IStateInformation stateInformationB = _tasks[tuple.Item2].StateInformation;
+        (IStateInformation stateInformationA, IStateInformation stateInformationB) = GetStateInformationForSwitchingData();
 
         _switchingDataEntry = new SwitchingData
         {
             DateTime = _dateTime,
             PlayerName = PlayerName,
-            EpisodeId = supervisorAgent.EpisodeCount,
+            Switcher = switcher.ToString(),
+            EpisodeId = _supervisorAgent.EpisodeCount,
             SwitchingId = _switchingId,
             SourceTaskId = _sourceTask,
             TargetTaskId = _targetTask,
+            SourceTaskPriority = _tasks[_sourceTask].Priority,
+            TargetTaskPriority = _tasks[_targetTask].Priority,
             TimeOnPreviousTask = timeBetweenSwitches,
-            StateA = stateInformationA,
-            StateB = stateInformationB,
-            Supervisor = !supervisorAgent.UseHeuristic,
+            StateA = stateInformationA.ShallowCopy(),
+            StateB = stateInformationB.ShallowCopy(),
+            Supervisor = !_supervisorAgent.UsesHeuristic,
             ModelName = GetModelName(),
+            SuggestionIsChosen = _supervisorAgent.GetActiveTask() == _supervisorAgent.GetSuggestedTask(),
+            WasDecisionRequestedBySystem = wasDecisionRequestedBySystem
         };
+
+        Tuple<int, int> tuple = MeasurementUtil.GetOrderedTaskTupleFileLevel(_sourceTask, _targetTask, _supervisorAgent.Tasks);
 
         if (!_switchingData.ContainsKey(tuple))
         {
-            _switchingData[tuple] = new List<SwitchingData>();
+            _switchingData[tuple] = new(Path.Combine(_pathSwitchingData, String.Format("{0}{1}_{2}", "switching", MeasurementUtil.GetTupleName(tuple, _tasks), FileNameForScores)));
         }
         _switchingData[tuple].Add(_switchingDataEntry);
 
         _switchingId += 1;
     }
 
+    private (IStateInformation, IStateInformation) GetStateInformationForSwitchingData()
+    {
+        Tuple<int, int> tuple = MeasurementUtil.GetOrderedTaskTupleSwitchLevel(_sourceTask, _targetTask, _supervisorAgent.Tasks);
+
+        if (tuple.Item2 == 99)
+        {
+            return (_tasks[tuple.Item1].StateInformation, _tasks[tuple.Item1].StateInformation);
+        }
+
+        IStateInformation stateInformationA = tuple.Item1 == _sourceTask && _wasDecisionRequestedBySystem ? _tasks[tuple.Item1].StateInformationOnEndEpisode : _tasks[tuple.Item1].StateInformation;
+        IStateInformation stateInformationB = tuple.Item2 == _sourceTask && _wasDecisionRequestedBySystem ? _tasks[tuple.Item2].StateInformationOnEndEpisode : _tasks[tuple.Item2].StateInformation;
+
+        return (stateInformationA, stateInformationB);
+    }
+
     private void ValidateSwitchingData(List<dynamic> performedActions, ITask task, double timeSinceLastSwitch = -1)
     {
-        if(!_tasksActionReceivedFrom.Contains(task))
+        if (!_tasksActionReceivedFrom.Contains(task))
         {
             _tasksActionReceivedFrom.Add(task);
         }
@@ -271,21 +323,59 @@ public class PerformanceMeasurement : MonoBehaviour
             return;
         }
 
+        (IStateInformation stateInformationA, IStateInformation stateInformationB) = GetStateInformationForSwitchingData();
+
         _switchingDataEntry.EpisodeId = _supervisorAgent.EpisodeCount;
         _switchingDataEntry.JoystickAxisX = GetCurrentJoystickAxis().x;
         _switchingDataEntry.JoystickAxisY = GetCurrentJoystickAxis().y;
         _switchingDataEntry.ReactionTime = _supervisorAgent.TimeSinceLastSwitch;
+        _switchingDataEntry.StateA = stateInformationA.ShallowCopy();
+        _switchingDataEntry.StateB = stateInformationB.ShallowCopy();
 
-        Tuple<int, int> tuple = MeasurementUtil.GetTuple(_sourceTask, _targetTask);
+        Tuple<int, int> tuple = MeasurementUtil.GetOrderedTaskTupleFileLevel(_sourceTask, _targetTask, _supervisorAgent.Tasks);
 
         _switchingData[tuple].Add(new SwitchingData(_switchingDataEntry));
     }
 
+    private void AddStateInformationData(List<dynamic> performedActions, ITask task, double timeSinceLastSwitch = -1)
+    {
+        if (_switchingDataEntry == null)
+        {
+            _switchingDataEntry = new SwitchingData
+            {
+                DateTime = _dateTime,
+                PlayerName = PlayerName,
+                Switcher = Switcher.System.ToString(),
+                EpisodeId = _supervisorAgent.EpisodeCount,
+                SwitchingId = _switchingId,
+                SourceTaskId = _sourceTask,
+                SourceTaskPriority = _tasks[_sourceTask].Priority,
+                TimeOnPreviousTask = -1,
+                StateA = _tasks[0].StateInformation.ShallowCopy(),
+                Supervisor = !_supervisorAgent.UsesHeuristic,
+                ModelName = null,
+                SuggestionIsChosen = _supervisorAgent.GetActiveTask() == _supervisorAgent.GetSuggestedTask()
+            };
+        }
+
+        _switchingDataEntry.EpisodeId = _supervisorAgent.EpisodeCount;
+        _switchingDataEntry.JoystickAxisX = GetCurrentJoystickAxis().x;
+        _switchingDataEntry.JoystickAxisY = GetCurrentJoystickAxis().y;
+        _switchingDataEntry.ReactionTime = _supervisorAgent.TimeSinceLastSwitch;
+        _switchingDataEntry.StateA = _tasks[0].StateInformation.ShallowCopy();
+
+        if (!_switchingData.ContainsKey(new(0, 0)))
+        {
+            _switchingData[new(0, 0)] = new(Path.Combine(_pathSwitchingData, String.Format("{0}{1}_{2}", "switching", MeasurementUtil.GetTupleName(new(0, 0), _tasks), FileNameForScores)));
+        }
+        _switchingData[new(0, 0)].Add(new SwitchingData(_switchingDataEntry));
+    }
+
     /// <summary>
-    /// Adds reached performance (see Score class) to _scores.
+    /// Adds reached accumulated performance (see Score class) to _scores.
     /// </summary>
     /// <param name="aborted"></param>
-    private void AddPerformanceOfEpisode(object sender, bool aborted)
+    private void AddPerformanceOfSupervisorEpisode(object sender, bool aborted)
     {
         Score score = new Score
         {
@@ -293,23 +383,68 @@ public class PerformanceMeasurement : MonoBehaviour
             PlayerName = PlayerName,
             EpisodeId = _supervisorAgent.EpisodeCount,
             Duration = _supervisorAgent.FixedEpisodeDuration,
-            Supervisor = !_supervisorAgent.UseHeuristic,
+            SupervisorReward = _supervisorAgent.RewardLastEpisode,
+            Supervisor = !_supervisorAgent.UsesHeuristic,
             ModelName = GetModelName(),
             FocusActivePlatform = _supervisorAgent.FocusActiveTask,
-            Aborted = aborted,
-            TaskPerformance = GetAggregatedTaskPerformance()
+            Aborted = aborted
         };
 
-        _scores.Add(score);
+        score.TaskPerformance = GetAccumulatedTaskPerformance();
 
-        if (_supervisorAgent.FixedEpisodeDuration > MinimumScoreForMeasurement)
+        _accumulatedScores.Add(score);
+        CheckEpisodeCount(aborted);
+    }
+
+    /// <summary>
+    /// Adds reached performance on task level (see Score class) to _scores.
+    /// </summary>
+    private void AddPerformanceOfTaskEpisode(ITask task)
+    {
+        try
+        {
+            Score score = new Score
+            {
+                DateTime = _dateTime,
+                PlayerName = PlayerName,
+                EpisodeId = _supervisorAgent.EpisodeCount,
+                Duration = _supervisorAgent.FixedEpisodeDuration,
+                SupervisorReward = _supervisorAgent.GetCumulativeReward(),
+                Supervisor = !_supervisorAgent.UsesHeuristic,
+                ModelName = GetModelName(),
+                FocusActivePlatform = _supervisorAgent.FocusActiveTask,
+                TaskPerformance = GetTaskPerformance(task),
+                TaskPerformanceNotes = task.PerformanceNotes,
+                EnvironmentNotes = task.EnvironmentNotes
+            };
+
+            _taskScores.Add(score);
+        }
+        catch (NotImplementedException)
+        {
+            Debug.LogWarning($"Cannot not save the performance on episode level of task {task.GetType()} since it is not implemented.");
+        }
+    }
+
+    private Dictionary<string, double> GetTaskPerformance(ITask task)
+    {
+        Dictionary<string, double> summedTaskPerformance = new();
+
+        AddTaskPerformance(task, summedTaskPerformance, task.Performance);
+
+        return summedTaskPerformance;
+    }
+
+    private void CheckEpisodeCount(bool aborted)
+    {
+        if (_supervisorAgent.FixedEpisodeDuration > MinimumDurationForMeasurement)
         {
             _episodeCount++;
 
             if (MaxNumberEpisodes > 0 && !aborted)
             {
                 Debug.Log(string.Format("Performance Measurement active: {0}/{1} episodes completed!", _episodeCount, MaxNumberEpisodes));
-                
+
 
                 if (_episodeCount == MaxNumberEpisodes)
                 {
@@ -320,9 +455,9 @@ public class PerformanceMeasurement : MonoBehaviour
         }
     }
 
-    private Dictionary<string, double> GetAggregatedTaskPerformance()
+    private Dictionary<string, double> GetAccumulatedTaskPerformance()
     {
-        Dictionary<string, double> aggregatedTaskPerformance = new();
+        Dictionary<string, double> accumulatedTaskPerformance = new();
 
         List<Type> types = _supervisorAgent.Tasks
                     .Select(obj => obj.GetType())
@@ -335,30 +470,82 @@ public class PerformanceMeasurement : MonoBehaviour
                                         .Where(obj => obj.GetType() == type)
                                         .ToList();
 
-            for(int i = 0; i < tasksOfType.Count; i++)
+            try
             {
-                foreach (KeyValuePair<string, double> entry in tasksOfType[i].Performance)
-                {
-                    if (aggregatedTaskPerformance.ContainsKey(entry.Key))
-                    {
-                        aggregatedTaskPerformance[entry.Key] += entry.Value;
-                    }
-                    else
-                    {
-                        aggregatedTaskPerformance[entry.Key] = entry.Value;
-                    }
-
-                    if (i == tasksOfType.Count - 1)
-                    {
-                        aggregatedTaskPerformance[entry.Key] /= tasksOfType.Count;
-                    }
-                }
-                
-                tasksOfType[i].ResetPerformance();
+                Dictionary<string, double> summedTaskPerformance = SumColumnsForTaskType(tasksOfType);
+                accumulatedTaskPerformance.AddDistinctiveRange(AccumulateColumnsForTaskType(summedTaskPerformance, type));
+            }
+            catch (NotImplementedException)
+            {
+                Debug.LogWarning($"Cannot not save task specific performance of {type.Name} on supervisor level.");
             }
         }
 
-        return aggregatedTaskPerformance;
+        return accumulatedTaskPerformance;
+    }
+
+    private Dictionary<string, double> SumColumnsForTaskType(List<ITask> tasksOfType)
+    {
+        Dictionary<string, double> summedTaskPerformance = new();
+
+        for (int i = 0; i < tasksOfType.Count; i++)
+        {
+            AddTaskPerformance(tasksOfType[i], summedTaskPerformance, tasksOfType[i].AccumulatedPerformance);
+            tasksOfType[i].ResetAccumulatedPerformance();
+        }
+
+        return summedTaskPerformance;
+    }
+
+    private void AddTaskPerformance(ITask task, Dictionary<string, double> summedTaskPerformance, Dictionary<string, double> performance)
+    {
+        if (!_performanceVariables.ContainsKey(task.GetType())) { _performanceVariables[task.GetType()] = new(); }
+
+        foreach (KeyValuePair<string, double> entry in performance)
+        {
+            if (summedTaskPerformance.ContainsKey(entry.Key))
+            {
+                summedTaskPerformance[entry.Key] += entry.Value;
+            }
+            else
+            {
+                summedTaskPerformance[entry.Key] = entry.Value;
+            }
+
+            _performanceVariables[task.GetType()].Add(entry.Key);
+        }
+    }
+
+    private Dictionary<string, double> AccumulateColumnsForTaskType(Dictionary<string, double> summedTaskPerformance, Type type)
+    {
+        Dictionary<string, double> accumulatedTaskPerformance = new();
+
+        foreach (string variableName in _performanceVariables[type])
+        {
+            accumulatedTaskPerformance[variableName] = summedTaskPerformance[variableName] / GetDivisorPerType(type);
+        }
+
+        return accumulatedTaskPerformance;
+    }
+
+    private int GetDivisorPerType(Type type)
+    {
+        int numberOfCompletedTasks;
+
+        if (!_completedEpisodesBeforeUpdate.ContainsKey(type)) { _completedEpisodesBeforeUpdate[type] = 0; }
+
+        if (_supervisorAgent.VisualTaskQueue.isActiveAndEnabled)
+        {
+            numberOfCompletedTasks = _supervisorAgent.Tasks.Where(x => x.GetType() == type).Select(x => ((Task)x).ActivationCount).Sum();
+            int completedEpisodesBeforeUpdate = _completedEpisodesBeforeUpdate[type];
+            _completedEpisodesBeforeUpdate[type] = numberOfCompletedTasks;
+
+            return numberOfCompletedTasks - completedEpisodesBeforeUpdate;
+        }
+        else
+        {
+            return _supervisorAgent.Tasks.Where(x => x.GetType() == type).Count();
+        }
     }
 
     private string GetModelName()
@@ -388,9 +575,9 @@ public class PerformanceMeasurement : MonoBehaviour
             {
                 var records = csv.GetRecords<Score>();
 
-                foreach(Score score in records)
+                foreach (Score score in records)
                 {
-                    if ((!score.Aborted && score.ModelName == modelName && score.PlayerName == playerName && score.Duration > MinimumScoreForMeasurement))
+                    if ((!score.Aborted && score.ModelName == modelName && score.PlayerName == playerName && score.Duration > MinimumDurationForMeasurement))
                     {
                         episodeCount++;
                     }
@@ -411,17 +598,20 @@ public class Score
     public string PlayerName { get; set; }
     public int EpisodeId { get; set; }
     public float Duration { get; set; }
+    public float SupervisorReward { get; set; }
     public bool Supervisor { get; set; }
     public string ModelName { get; set; }
     public bool FocusActivePlatform { get; set; }
     public bool Aborted { get; set; }
     public Dictionary<string, double> TaskPerformance { get; set; }
+    public Dictionary<string, string> TaskPerformanceNotes { get; set; }
+    public Dictionary<string, string> EnvironmentNotes { get; set; }
 }
 
 
 public class SwitchingData
 {
-    public SwitchingData(){}
+    public SwitchingData() { }
 
     public SwitchingData(SwitchingData switchingData)
     {
@@ -431,6 +621,8 @@ public class SwitchingData
         SwitchingId = switchingData.SwitchingId;
         SourceTaskId = switchingData.SourceTaskId;
         TargetTaskId = switchingData.TargetTaskId;
+        SourceTaskPriority = switchingData.SourceTaskPriority;
+        TargetTaskPriority = switchingData.TargetTaskPriority;
         ReactionTime = switchingData.ReactionTime;
         TimeOnPreviousTask = switchingData.TimeOnPreviousTask;
         JoystickAxisX = switchingData.JoystickAxisX;
@@ -439,20 +631,28 @@ public class SwitchingData
         StateB = switchingData.StateB;
         Supervisor = switchingData.Supervisor;
         ModelName = switchingData.ModelName;
+        SuggestionIsChosen = switchingData.SuggestionIsChosen;
+        Switcher = switchingData.Switcher;
+        WasDecisionRequestedBySystem = switchingData.WasDecisionRequestedBySystem;
     }
 
     public string DateTime { get; set; }
     public string PlayerName { get; set; }
+    public string Switcher { get; set; }
     public int EpisodeId { get; set; }
     public int SwitchingId { get; set; }
     public int SourceTaskId { get; set; }
     public int TargetTaskId { get; set; }
+    public int SourceTaskPriority { get; set; }
+    public int TargetTaskPriority { get; set; }
     public double ReactionTime { get; set; }
     public double TimeOnPreviousTask { get; set; }
     public float JoystickAxisX { get; set; }
     public float JoystickAxisY { get; set; }
     public bool Supervisor { get; set; }
     public string ModelName { get; set; }
+    public bool SuggestionIsChosen { get; set; }
+    public bool WasDecisionRequestedBySystem { get; set; }
     public IStateInformation StateA { get; set; }
     public IStateInformation StateB { get; set; }
 }

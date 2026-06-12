@@ -9,63 +9,46 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEngine.InputSystem;
 
-public abstract class BallAgent : Agent, IComparable<BallAgent>, IBallAgent, ITask
+public abstract class BallAgent : Task, IComparable<BallAgent>, IBallAgent
 {
-    [field: SerializeField, Tooltip("If autonomous is True than there is no supervised control. The agent continuously control the platform and does " +
-        "not give control to the supervisor."), ProjectAssign(Header = "Balancing Task")]
-    virtual public bool IsAutonomous { get; set; } = false;
-
-    [field: SerializeField, Tooltip("Determines if the supervisor should end its episode if the episode of the task ends"), ProjectAssign]
-    public bool IsTerminatingTask { get; set; } = false;
-
     [field: SerializeField, Tooltip("Resets rotation of platform to its identity."), ProjectAssign]
     public bool ResetPlatformToIdentity { get; set; }
 
     [field: SerializeField, Tooltip("The speed how fast the platform reset to the horizontal position for the inactive platform."), ProjectAssign]
     public float ResetSpeed { get; set; } = 10;
 
-    [field: SerializeField, Tooltip("ForceDifficulty is represented as the force related to the velocity of the Ball.")]
+    [field: SerializeField, Tooltip("ForceDifficulty is represented as the force related to the velocity of the _ball.")]
     public int ForceDifficulty { get; set; } = 150;
 
-    [field: SerializeField, Tooltip("Radius of the random starting ball position."), ProjectAssign]
+    [field: SerializeField, Tooltip("Radius of the random starting _ball position."), ProjectAssign]
     public float BallStartingRadius { get; set; } = 1f;
-
-    [field: SerializeField, Tooltip("The frequency with which the agent requests a decision. A DecisionPeriod of 5 means that the Agent will request" +
-        " a decision every 5 Academy steps."), ProjectAssign]
-    public int DecisionPeriod { get; set; } = 5;
 
     [field: SerializeField, Header("Specific to Ball3D")]
     public GameObject Ball { get; set; }
 
-    [field: SerializeField, Tooltip("If true the drag will get negative and therefore the velocity of the Ball is accelerated. Harder _dragDifficulty" +
+    [field: SerializeField, Tooltip("If true the drag will get negative and therefore the velocity of the _ball is accelerated. Harder _dragDifficulty" +
         " compared to only positive drag value."), ProjectAssign]
     public bool UseNegativeDragDifficulty { get; set; }
 
-    [field: SerializeField, Tooltip("Starting value of force added to ball if it fell below a certain threshold."), ProjectAssign]
+    [field: SerializeField, Tooltip("Starting value of force added to _ball if it fell below a certain threshold."), ProjectAssign]
     public int BallAgentDifficulty { get; set; } = 170;
 
     [field: SerializeField, Tooltip("Division factor of force during difficulty update. _dragDifficulty should be divided such that the " +
         "incrementation of the drag is considered."), ProjectAssign]
     public double BallAgentDifficultyDivisionFactor { get; set; } = 1.05;
 
-    [field: SerializeField, Tooltip("Initial drag value of the Ball, a high value means a easy _dragDifficulty. Drag can be used to slow down an " +
+    [field: SerializeField, Tooltip("Initial drag value of the _ball, a high value means a easy _dragDifficulty. Drag can be used to slow down an " +
         "object. The higher the drag the more the object slows down."), ProjectAssign]
     public float GlobalDrag { get; set; }
 
     public static Vector3 BallStartingPosition { get; protected set; }
 
-    virtual public bool IsVisible { get; protected set; }
+    virtual public bool IsVisible { get; set; }
 
-    virtual public bool IsActive { get; set; }
-
-    public Queue<float> TaskRewardForSupervisorAgent { get; private set; }
-
-    public Queue<float> TaskRewardForFocusAgent { get; private set; }
-
-    public IStateInformation StateInformation { 
+    public override IStateInformation StateInformation { 
         get 
         {
-            _ballStateInformation ??= new BallStateInformation();
+            _ballStateInformation ??= new Ball3DAgentStateInformation();
 
             _ballStateInformation.ContinuousActionsX = _lastActionPerformed.x;
             _ballStateInformation.ContinuousActionsY = _lastActionPerformed.y;
@@ -85,11 +68,11 @@ public abstract class BallAgent : Agent, IComparable<BallAgent>, IBallAgent, ITa
         }
         set
         {
-            _ballStateInformation = value as BallStateInformation;
+            _ballStateInformation = value as Ball3DAgentStateInformation;
         }
     }
 
-    public Dictionary<string, double> Performance {
+    public override Dictionary<string, double> AccumulatedPerformance {
         get 
         {
             return new Dictionary<string, double>
@@ -97,7 +80,6 @@ public abstract class BallAgent : Agent, IComparable<BallAgent>, IBallAgent, ITa
                 { "AverageDistanceToCenter", _countBallCenterDistance.Item2 / _countBallCenterDistance.Item1 }
             };
         }
-    
     }
 
 
@@ -118,7 +100,7 @@ public abstract class BallAgent : Agent, IComparable<BallAgent>, IBallAgent, ITa
 
     private (int, float) _countBallCenterDistance;
 
-    private BallStateInformation _ballStateInformation;
+    private Ball3DAgentStateInformation _ballStateInformation;
 
     private Vector2 _currentInput;
 
@@ -128,7 +110,7 @@ public abstract class BallAgent : Agent, IComparable<BallAgent>, IBallAgent, ITa
     public static event OnCollectObservations OnCollectObservationsAction;
 
 
-    public void OnMove(InputValue value)
+    public override void OnMove(InputValue value)
     {
         _currentInput = value.Get<Vector2>();
     }
@@ -144,10 +126,7 @@ public abstract class BallAgent : Agent, IComparable<BallAgent>, IBallAgent, ITa
         _resetParams = Academy.Instance.EnvironmentParameters;
         _supervisorAgent = gameObject.transform.root.GetComponent<Supervisor.SupervisorAgent>();
 
-        BallStateInformation.PlatformRadius = GetScale() / 2f;
-
-        TaskRewardForSupervisorAgent = new();
-        TaskRewardForFocusAgent = new();
+        Ball3DAgentStateInformation.PlatformRadius = GetScale() / 2f;
 
         SetResetParameters();
     }
@@ -162,13 +141,13 @@ public abstract class BallAgent : Agent, IComparable<BallAgent>, IBallAgent, ITa
         {
             gameObject.transform.Rotate(new Vector3(1, 0, 0), Random.Range(-10f, 10f));
             gameObject.transform.Rotate(new Vector3(0, 0, 1), Random.Range(-10f, 10f));
-            _ballRb.velocity = new Vector3(0f, 0f, 0f);
+            _ballRb.linearVelocity = new Vector3(0f, 0f, 0f);
             Ball.transform.localPosition = BallStartingPosition;
         }
     }
 
     //must be called in inherited classes. Actual functionality must be implemented in inherited classes.
-    public override void OnActionReceived(ActionBuffers actionBuffers)
+    public override void OnActionReceivedInternal(ActionBuffers actionBuffers)
     {
         List<dynamic> actions = new();
         var continuousActionsOut = actionBuffers.ContinuousActions;
@@ -193,11 +172,6 @@ public abstract class BallAgent : Agent, IComparable<BallAgent>, IBallAgent, ITa
 
         continuousActionsOut[0] = -_currentInput.x;
         continuousActionsOut[1] = _currentInput.y;
-    }
-
-    public GameObject GetGameObject()
-    {
-        return gameObject;
     }
 
     public int CompareTo(BallAgent other)
@@ -237,7 +211,7 @@ public abstract class BallAgent : Agent, IComparable<BallAgent>, IBallAgent, ITa
 
     public Vector3 GetBallVelocity()
     {
-        return _ballRb != null ? _ballRb.velocity : default;
+        return _ballRb != null ? _ballRb.linearVelocity : default;
     }
 
     public Vector3 GetAngularVelocity()
@@ -247,7 +221,7 @@ public abstract class BallAgent : Agent, IComparable<BallAgent>, IBallAgent, ITa
 
     public float GetBallDrag()
     {
-        return _ballRb != null ? _ballRb.drag : default;
+        return _ballRb != null ? _ballRb.linearDamping : default;
     }
 
     public Vector3 GetObservedBallPosition()
@@ -285,19 +259,18 @@ public abstract class BallAgent : Agent, IComparable<BallAgent>, IBallAgent, ITa
 
     public float GetAngularDrag()
     {
-        return _ballRb != null ? _ballRb.angularDrag : default;
+        return _ballRb != null ? _ballRb.angularDamping : default;
     }
 
-    public void UpdateDifficultyLevel()
+    public override void UpdateDifficultyLevel()
     {
-
         if (UseNegativeDragDifficulty)
         {
-            _ballRb.drag -= _dragDifficulty;
+            _ballRb.linearDamping -= _dragDifficulty;
         }
         else
         {
-            _ballRb.drag /= _dragDifficulty;
+            _ballRb.linearDamping /= _dragDifficulty;
         }
 
         if (ForceDifficulty > 50)
@@ -305,7 +278,7 @@ public abstract class BallAgent : Agent, IComparable<BallAgent>, IBallAgent, ITa
             ForceDifficulty = (int)(ForceDifficulty / BallAgentDifficultyDivisionFactor);
         }
 
-        Debug.Log(string.Format("Drag: {0}, ForceDifficulty: {1}", _ballRb.drag, ForceDifficulty));
+        Debug.Log(string.Format("Drag: {0}, ForceDifficulty: {1}", _ballRb.linearDamping, ForceDifficulty));
 
         if (!UseNegativeDragDifficulty)
         {
@@ -313,7 +286,7 @@ public abstract class BallAgent : Agent, IComparable<BallAgent>, IBallAgent, ITa
         }
     }
 
-    public void AddTrueObservationsToSensor(VectorSensor sensor)
+    public override void AddTrueObservationsToSensor(VectorSensor sensor)
     {
         sensor.AddObservation(gameObject.transform.rotation.z);
         sensor.AddObservation(gameObject.transform.rotation.x);
@@ -327,23 +300,11 @@ public abstract class BallAgent : Agent, IComparable<BallAgent>, IBallAgent, ITa
         AddTrueObservationsToSensor(sensor);
     }
 
-    public void ResetPerformance()
+    public override void ResetAccumulatedPerformance()
     {
         _countBallCenterDistance = (0, 0f);
     }
 
-
-    protected override void OnEnable()
-    {
-        base.OnEnable();
-        Supervisor.SupervisorAgent.EndEpisodeEvent += CatchEndEpisode;
-    }
-
-    protected override void OnDisable()
-    {
-        base.OnDisable();
-        Supervisor.SupervisorAgent.EndEpisodeEvent -= CatchEndEpisode;
-    }
 
     protected void RotateZ(float actionZ)
     {
@@ -366,13 +327,13 @@ public abstract class BallAgent : Agent, IComparable<BallAgent>, IBallAgent, ITa
     //Increases the force of the current forward direction of the Ball if there is a low velocity.
     protected void AddForceToBall()
     {
-        if (Vector3.Magnitude(_ballRb.velocity) == 0)
+        if (Vector3.Magnitude(_ballRb.linearVelocity) == 0)
         {
             _ballRb.AddRelativeForce(Vector3.forward * ForceDifficulty);
         }
-        else if (Vector3.Magnitude(_ballRb.velocity) < 0.1f)
+        else if (Vector3.Magnitude(_ballRb.linearVelocity) < 0.1f)
         {
-            _ballRb.AddForce(_ballRb.velocity.normalized * ForceDifficulty);
+            _ballRb.AddForce(_ballRb.linearVelocity.normalized * ForceDifficulty);
         }
     }
 
@@ -385,7 +346,7 @@ public abstract class BallAgent : Agent, IComparable<BallAgent>, IBallAgent, ITa
             Mathf.Abs(Ball.transform.localPosition.x - gameObject.transform.localPosition.x) > radius ||
             Mathf.Abs(Ball.transform.localPosition.z - gameObject.transform.localPosition.z) > radius)
         {
-            Debug.Log("Ball is outside of the allowed area: episode ended...");
+            Debug.Log("_ball is outside of the allowed area: episode ended...");
 
             return true;
         }
@@ -393,18 +354,11 @@ public abstract class BallAgent : Agent, IComparable<BallAgent>, IBallAgent, ITa
         return false;
     }
 
-    protected void PropagateTaskCompletion()
+    protected virtual void PropagateTaskCompletion()
     {
         if (HasLost())
         {
-            if (IsTerminatingTask)
-            {
-                ITask.InvokeTermination();
-            }
-            else
-            {
-                EndEpisode();
-            }
+            EndEpisode();
         }
     }
 
@@ -416,8 +370,8 @@ public abstract class BallAgent : Agent, IComparable<BallAgent>, IBallAgent, ITa
 
         gameObject.transform.rotation = Quaternion.identity;
 
-        _ballRb.velocity = new Vector3(0f, 0f, 0f);
-        _ballRb.drag = GlobalDrag;
+        _ballRb.linearVelocity = new Vector3(0f, 0f, 0f);
+        _ballRb.linearDamping = GlobalDrag;
 
         ForceDifficulty = BallAgentDifficulty;
     }
@@ -434,7 +388,7 @@ public abstract class BallAgent : Agent, IComparable<BallAgent>, IBallAgent, ITa
         }
     }
 
-    private void FixedUpdate()
+    protected override void OnFixedUpdate()
     {
         AddForceToBall();
         PropagateTaskCompletion();
@@ -447,7 +401,7 @@ public abstract class BallAgent : Agent, IComparable<BallAgent>, IBallAgent, ITa
         _stepCounterDecisionRequester++;
     }
 
-    private void Update()
+    protected override void OnUpdate()
     {
         if (ResetPlatformToIdentity)
         {
@@ -491,11 +445,6 @@ public abstract class BallAgent : Agent, IComparable<BallAgent>, IBallAgent, ITa
         {
             RequestAction();
         }
-    }
-
-    private void CatchEndEpisode(object sender, bool aborted)
-    {
-        EndEpisode();
     }
 
     /// <summary>

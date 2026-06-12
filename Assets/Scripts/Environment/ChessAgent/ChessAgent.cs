@@ -10,24 +10,12 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.XR;
 
-public class ChessAgent : Agent, ITask
+public class ChessAgent : Task
 {
-    public bool IsActive { get; set; }
-    public bool IsFocused { get; set; }
-
-    [field: SerializeField, ProjectAssign]
-    public bool IsAutonomous { get; set; }
-
-    [field: SerializeField, Tooltip("Determines if the supervisor should end its episode if the episode of the task ends"), ProjectAssign]
-    public bool IsTerminatingTask { get; set; } = false;
-
-    [field: SerializeField, ProjectAssign]
-    public int DecisionPeriod { get; set; }
-
     [field: SerializeField]
     public BoardManager BoardManager { get; set; }
 
-    public IStateInformation StateInformation {
+    public override IStateInformation StateInformation {
         get
         {
             _chessStateInformation ??= new ChessStateInformation();
@@ -40,12 +28,7 @@ public class ChessAgent : Agent, ITask
         }
     }
 
-    public Dictionary<string, double> Performance => new();
-
-    public Queue<float> TaskRewardForSupervisorAgent { get; private set; }
-
-    public Queue<float> TaskRewardForFocusAgent { get; private set; }
-
+    public override Dictionary<string, double> AccumulatedPerformance => new();
 
     private List<(List<ChessFigurePosition>, string)> _puzzle;
 
@@ -55,12 +38,12 @@ public class ChessAgent : Agent, ITask
 
     private ChessStateInformation _chessStateInformation;
 
-    public void OnMove(InputValue value)
+    public override void OnMove(InputValue value)
     {
         //Not necessary since mouse input is used.
     }
 
-    public void AddTrueObservationsToSensor(VectorSensor sensor)
+    public override void AddTrueObservationsToSensor(VectorSensor sensor)
     {
         for (int x = 0; x < 8; x++)
         {
@@ -79,20 +62,9 @@ public class ChessAgent : Agent, ITask
         AddTrueObservationsToSensor(sensor);
     }
 
-    public GameObject GetGameObject()
-    {
-        return gameObject;
-    }
-
-    public void UpdateDifficultyLevel()
+    public override void UpdateDifficultyLevel()
     {
         //throw new System.NotImplementedException();
-    }
-
-    public override void Initialize()
-    {
-        TaskRewardForSupervisorAgent = new();
-        TaskRewardForFocusAgent = new();
     }
 
     public override void CollectObservations(VectorSensor sensor)
@@ -126,7 +98,7 @@ public class ChessAgent : Agent, ITask
         }
     }
 
-    public override void OnActionReceived(ActionBuffers actionBuffers)
+    public override void OnActionReceivedInternal(ActionBuffers actionBuffers)
     {
         List<dynamic> actions = new();
         var discreteActionsOut = actionBuffers.DiscreteActions;
@@ -169,7 +141,17 @@ public class ChessAgent : Agent, ITask
         InitBoardManagerWithLichessMateIn1Format();
     }
 
-    public void ResetPerformance() { }
+    public override void ResetAccumulatedPerformance() { }
+
+    // Update is called once per frame
+    protected override void OnUpdate()
+    {
+        if (IsActive)
+        {
+            HandleInput();
+            RequestDecision();
+        }
+    }
 
 
     private int ChessFigureToIndex(ChessFigure chessFigure)
@@ -211,16 +193,6 @@ public class ChessAgent : Agent, ITask
     private void Start()
     {
         _puzzle = FENLoader.LoadChessBoardsInclusiveMovesFromLichess(Path.Combine(Application.dataPath, "Scripts", "Environment", "ChessAgent", "mateInOne.csv"));
-    }
-
-    // Update is called once per frame
-    private void Update()
-    {
-        if (IsActive)
-        {
-            HandleInput();
-            RequestDecision();
-        }
     }
 
     private void HandleInput()

@@ -8,10 +8,15 @@
 		"ballAgentModelName": "BuildTest\\3DBall2.asset",
 		"focusAgentModelName": "BuildTest\\Focus2.asset",
 		"measurePerformance": false,
-		"numberOfPlatforms": 2
+		"numberOfPlatforms": 2,
+		"visualTaskQueueChoice": "None",
+		"visionAgentChoice": "FocusAgent"
+	},
+	"supervisorAgent": {
+		"rewardFunction": "r_0+r_1"
 	},
 	"supervisorSettings": {
-		"mode": "Force",
+		"mode": "Suggestion",
 		"randomSupervisor": true,
 		"vectorObservationSize": 16,
 		"setConstantDecisionRequestInterval": true,

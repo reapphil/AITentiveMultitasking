@@ -10,12 +10,11 @@ public class DropDownController : MonoBehaviour {
     public GameObject itemPrefab;
     public GameObject dropDownField;
 
-    private GameManager gameManager;
+    public GameManager GameManager;
 
     private void Start() {
-        gameManager = GameManager.Instance;
-        if (gameManager.ActiveScenarioSettings) {
-            buttonText.text = gameManager.ActiveScenarioSettings.name;
+        if (GameManager.ActiveScenarioSettings) {
+            buttonText.text = GameManager.ActiveScenarioSettings.name;
         } else {
             GetComponent<Button>().interactable = false;
         }
@@ -31,13 +30,13 @@ public class DropDownController : MonoBehaviour {
             Destroy(child.gameObject);
         }
 
-        foreach (ScenarioSettings currentSettings in gameManager.Scenarios) {
+        foreach (ScenarioSettings currentSettings in GameManager.Scenarios) {
             GameObject newObject = Instantiate(itemPrefab, Vector3.zero, Quaternion.identity, dropDownField.transform);
             DropDownItem item = newObject.GetComponent<DropDownItem>();
             item.textMeshProText.text = currentSettings.name;
             item.Init(this, currentSettings);
 
-            if (currentSettings == gameManager.ActiveScenarioSettings) {
+            if (currentSettings == GameManager.ActiveScenarioSettings) {
                 item.textMeshProText.color = Color.green;
                 item.GetComponent<Toggle>().interactable = false;
             }
@@ -49,9 +48,9 @@ public class DropDownController : MonoBehaviour {
 
     public void CloseDropDown(ScenarioSettings settings) {
         dropDownField.SetActive(false);
-        gameManager.ActiveScenarioSettings = settings;
-        buttonText.text = gameManager.ActiveScenarioSettings.name;
-        gameManager.LoadScenarioSettings();
-        gameManager.RestartSimulation();
+        GameManager.ActiveScenarioSettings = settings;
+        buttonText.text = GameManager.ActiveScenarioSettings.name;
+        GameManager.LoadScenarioSettings();
+        GameManager.RestartSimulation();
     }
 }

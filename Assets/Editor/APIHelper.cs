@@ -17,7 +17,7 @@ public static class APIHelper
             if (args[i] == "-executeMethod")
             {
                 for (int j = i + 2; j < args.Length; j++)
-                { 
+                {
                     argsList.Add(args[j]);
                 }
 

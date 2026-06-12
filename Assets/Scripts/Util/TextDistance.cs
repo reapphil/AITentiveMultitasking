@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using UnityEngine;
 
 namespace Algorithms
 {
@@ -81,6 +82,30 @@ namespace Algorithms
             return dp[s1.Length, s2.Length];
         }
 
+        public static double CalculateAccuracy(string reference, string typed)
+        {
+            if(typed.Length == 0 && reference.Length == 0)
+            {
+                return 1;
+            }
+
+            if(typed.Length == 0 && reference.Length != 0)
+            {
+                return 0;
+            }
+
+            string target = reference.ToLower();
+            string current = typed.ToLower();
+
+            int levenshteinDistance = TextDistance.CalculateLevenshtein(target, current);
+
+            int correctKeystrokes = target.Length - levenshteinDistance;
+
+            correctKeystrokes = Mathf.Max(correctKeystrokes, 0);
+
+            return ((double)correctKeystrokes / target.Length);
+        }
+
         /// <summary>
         /// Mistake is defined as a character that is present in the currentText but not in the targetText. Missing characters at the end of the 
         /// currentText are not considered mistakes.
@@ -149,7 +174,7 @@ namespace Algorithms
 
             float proofreadingReward = rewardNewText - rewardLastProofedText;
 
-            int numberOfDeletions = GetNumberOfDeletions(newText, targetText) > GetNumberOfDeletions(lastProofedText, targetText) ? GetNumberOfDeletions(newText, targetText) : -GetNumberOfDeletions(newText, targetText);
+            int numberOfDeletions = GetNumberOfDeletions(newText, targetText) - GetNumberOfDeletions(lastProofedText, targetText);
             proofreadingReward = proofreadingReward - 0.5f * numberOfDeletions;
 
             return proofreadingReward - collectedBeliefReward;

@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Xml.Linq;
 using UnityEngine;
 
 public static class TypeExtensions
@@ -62,6 +63,19 @@ public static class TypeExtensions
         }
         
         return type.GetField($"<{name}>k__BackingField", bindingFlags);
+    }
+
+    public static string GetFieldName(this FieldInfo fieldInfo)
+    {
+        if (fieldInfo.Name.Contains("<"))
+        {
+            int pFrom = fieldInfo.Name.IndexOf("<") + 1;
+            int pTo = fieldInfo.Name.LastIndexOf(">");
+
+            return fieldInfo.Name.Substring(pFrom, pTo - pFrom);
+        }
+
+        return fieldInfo.Name;
     }
 
     public static FieldInfo GetBackingFieldInHierarchy(this Type type, string name, BindingFlags bindingFlags = BindingFlags.Default)

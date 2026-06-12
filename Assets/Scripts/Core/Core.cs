@@ -9,7 +9,6 @@ public static class Core
 
     private static int s_callCount = 0;
 
-
     public static void Exit()
     {
         s_callCount += 1;

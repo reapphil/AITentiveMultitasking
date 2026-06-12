@@ -40,7 +40,8 @@ public static class SceneManagement
     {
         string backupPath = BackUpScene();
         var currentScene = EditorSceneManager.OpenScene(Path.Combine("Assets", "Scenes", "SupervisorML.unity"));
-        LoadProjectSettings(currentScene);
+
+        ProjectSettings = global::ProjectManager.ProjectSettings;
 
         ConfigScene(settings);
 
@@ -58,6 +59,7 @@ public static class SceneManagement
 
         LoadModelsInProjectSettings(settings);
 
+        ProjectManager.EnableComponents();
         ProjectSettings.UpdateSettings(true);
 
         PersistProgrammaticChanges(ProjectSettings);
@@ -66,7 +68,7 @@ public static class SceneManagement
     public static void ConfigIsRawDataCollected(bool isRawDataCollected)
     {
         var currentScene = EditorSceneManager.OpenScene(Path.Combine("Assets", "Scenes", "SupervisorML.unity"));
-        ProjectSettings = global::ProjectSettings.GetProjectSettings(currentScene);
+        ProjectSettings = global::ProjectManager.ProjectSettings;
 
         ProjectSettings.GetManagedComponentFor<BehaviorMeasurementBehavior>().IsRawDataCollected = isRawDataCollected;
 
@@ -265,16 +267,6 @@ public static class SceneManagement
         }
 
         return taskModel;
-    }
-
-    private static void LoadProjectSettings(Scene currentScene)
-    {
-        //"projectSettings is null" leads to problems (e.g. after BuildScriptTests.TrainingEnvironmentExecutionTest), see here:
-        //https://stackoverflow.com/a/72072517/11986067 or https://forum.unity.com/threads/different-types-of-null.559879/
-        if (ProjectSettings == null || object.ReferenceEquals(ProjectSettings, null) || (object)ProjectSettings == null || ProjectSettings is null || ProjectSettings.Equals(null))
-        {
-            ProjectSettings = global::ProjectSettings.GetProjectSettings(currentScene);
-        }
     }
 
     //Unity does not realize that the object has been changed and does not properly re-serialize it. When an object is edited in the editor, the object

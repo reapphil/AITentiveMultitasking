@@ -10,12 +10,12 @@ public class Ball3DAgentOptimal : BallAgent
         sensor.AddObservation(gameObject.transform.rotation.z);
         sensor.AddObservation(gameObject.transform.rotation.x);
         sensor.AddObservation(Ball.transform.position - gameObject.transform.position);
-        sensor.AddObservation(_ballRb.velocity);
+        sensor.AddObservation(_ballRb.linearVelocity);
     }
 
-    public override void OnActionReceived(ActionBuffers actionBuffers)
+    public override void OnActionReceivedInternal(ActionBuffers actionBuffers)
     {
-        base.OnActionReceived(actionBuffers);
+        base.OnActionReceivedInternal(actionBuffers);
 
         _ballRb.WakeUp();
         RotateZ(2f * Mathf.Clamp(actionBuffers.ContinuousActions[0], -1f, 1f));
@@ -35,8 +35,8 @@ public class Ball3DAgentOptimal : BallAgent
         //divided by the radius of the platform (which is 5)
         float reward = 1 - curDist / 5;
 
-        TaskRewardForFocusAgent.Enqueue(reward);
-        TaskRewardForSupervisorAgent.Enqueue(reward);
+        TaskRewardForFocusAgent.Enqueue((reward, Priority));
+        TaskRewardForSupervisorAgent.Enqueue((reward, Priority));
         SetReward(reward);
     }
 }

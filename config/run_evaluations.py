@@ -15,12 +15,13 @@ import json
 
 def Main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("ball_agent_models_dir_name", help="Name of models directory in Assets/Models path which should be evaluated.", type=str)
     parser.add_argument("evaluation_config_file", help="JSON config file with the evaluation parameters.", type=str)
     parser.add_argument("comparison_file_name", help="Data based on which the models should be compared/evaluated.", nargs='?', type=str)
+    parser.add_argument("--task_agent_models_dir_name", help="Name of models directory in Assets/Models path which should be evaluated.", type=str)
+    parser.add_argument("--model_prefix", help="Prefix of model used in asset file (e.g. \"TypingAgent\" in \"TypingAgentH2_AUIMessagingH2_AUI_2024_TaskQueue_Typing\").", type=str)
     parser.add_argument("--environment_config_list_file", "-e",
         help="Config file in JSON format consisting of lists of the different parameters to generate the environment config files. Replaces config" 
-            +"files of ball_agent_models_dir_name if given.", type=str)
+            +"files of task_agent_models_dir_name if given.", type=str)
     parser.add_argument("--number_of_environments", "-n", 
         help="If this value is passed, only a subset of the possible parameter combinations is generated. The subset consists of combinations with "
             +"a maximal distance. Will be ignored if environment_config_list_file is not given.", default=0, type=int)
@@ -30,29 +31,40 @@ def Main():
     + "For instance if number_of_environments = 10 and start_index=5 then the first 5 environments with the largest distance are ignored and the" 
     + "next 10 environments are returned.", default=0, type=int)
     parser.add_argument("--copy_raw_data", "-c", help="If given also the raw data is copied to the Scores directory.", action='store_true')
-    parser.add_argument("--target_dir", "-t", help="If given the results are saved to the target- instead of the session directory.", type=str)
+    parser.add_argument("--target_dir", "-d", help="If given the results are saved to the target- instead of the session directory.", type=str)
+    parser.add_argument("--time_scale", "-t", help="The time scale of the Unity environment(s). Equivalent to setting Time.timeScale in Unity.", type=int)
 
     args = parser.parse_args()
 
     startTime = time.time()
+    time_scale = args.time_scale
 
-    if (args.comparison_file_name is None):
+    if args.comparison_file_name is None:
         comparison_file_name = ""
     else:
         comparison_file_name = args.comparison_file_name
 
+    if time_scale is None:
+        time_scale = 20
+
     if args.nobuild is None:
-        if (args.environment_config_list_file is None):
-            session_dir = __build_all_evaluation_environments(ball_agent_models_dir_name = args.ball_agent_models_dir_name,
+        if args.task_agent_models_dir_name is None:
+            session_dir = __build_evaluation_environment(evaluation_config_file = args.evaluation_config_file, 
+                                                         comparison_file_name = comparison_file_name,
+                                                         time_scale=time_scale)
+        elif args.environment_config_list_file is None:
+            session_dir = __build_all_evaluation_environments(task_agent_models_dir_name = args.task_agent_models_dir_name,
                                                               evaluation_config_file = args.evaluation_config_file, 
-                                                              comparison_file_name = comparison_file_name)
+                                                              comparison_file_name = comparison_file_name,
+                                                              time_scale=time_scale)
         else:
-            session_dir = __build_all_evaluation_environments_with_config_list(ball_agent_models_dir_name = args.ball_agent_models_dir_name,
+            session_dir = __build_all_evaluation_environments_with_config_list(task_agent_models_dir_name = args.task_agent_models_dir_name,
                                                                                evaluation_config_file = args.evaluation_config_file,
                                                                                comparison_file_name = comparison_file_name,
                                                                                environment_config_list_file = args.environment_config_list_file, 
                                                                                number_of_environments = args.number_of_environments,
-                                                                               start_index = args.start_index)
+                                                                               start_index = args.start_index,
+                                                                               time_scale=time_scale)
     else:
         session_dir = args.nobuild
     
@@ -65,11 +77,30 @@ def Main():
     printElapsedTime(startTime, endTime, "run_evaluations")
 
 
+def __build_evaluation_environment(evaluation_config_file, comparison_file_name, time_scale=20):
+    
+    call_function("BuildScript.BuildEvaluationEnvironment",
+        Path(evaluation_config_file).stem, #e.g. Session1
+        Path("config", evaluation_config_file), #e.g. Assets\Models\Session1\model_name\envConf.json
+        " ",
+        Path("config", evaluation_config_file), 
+        time_scale,
+        comparison_file_name,
+        logFile=Path("..", "Logs", "Builds", Path(evaluation_config_file).stem, "LogFileBuild.txt"))
+    
+    return Path(evaluation_config_file).stem
 
-def __build_all_evaluation_environments(ball_agent_models_dir_name, evaluation_config_file, comparison_file_name):
-    model_dir = Path('..', 'Assets', 'Models', ball_agent_models_dir_name)
+
+# Builds an own environment for each model inside of ball_agent_models_dir_name.
+def __build_all_evaluation_environments(task_agent_models_dir_name, evaluation_config_file, comparison_file_name, time_scale=20):
+    model_dir = Path('..', 'Assets', 'Models', task_agent_models_dir_name)
 
     sub_dirs = [d for d in model_dir.glob('*') if d.is_dir()]
+
+    print(task_agent_models_dir_name)
+
+    if not sub_dirs:
+        sub_dirs.append(task_agent_models_dir_name)
 
     count = 1
 
@@ -84,23 +115,24 @@ def __build_all_evaluation_environments(ball_agent_models_dir_name, evaluation_c
             asset_filename = list(dir.glob("3DBall*.asset"))[0].name
 
             call_function("BuildScript.BuildEvaluationEnvironment",
-                ball_agent_models_dir_name, #e.g. Session1
+                task_agent_models_dir_name, #e.g. Session1
                 json_path, #e.g. Assets\Models\Session1\model_name\envConf.json
-                Path(ball_agent_models_dir_name, dir.name, asset_filename), #e.g. Session1\model_name\model.asset
+                Path(task_agent_models_dir_name, dir.name, asset_filename), #e.g. Session1\model_name\model.asset
                 Path("config", evaluation_config_file), 
+                time_scale,
                 comparison_file_name,
-                logFile=Path("..", "Logs", "Builds", ball_agent_models_dir_name, dir.name,"LogFileBuild.txt"))
+                logFile=Path("..", "Logs", "Builds", task_agent_models_dir_name, dir.name,"LogFileBuild.txt"))
 
         except IndexError:
             print("Could not find all files for {}.".format(dir))
 
         count += 1
 
-    return ball_agent_models_dir_name
+    return task_agent_models_dir_name
 
 
-
-def __build_all_evaluation_environments_with_config_list(ball_agent_models_dir_name, evaluation_config_file, comparison_file_name, environment_config_list_file, number_of_environments, start_index=0):
+#Builds an own model for every parameter combination but with the same model (or set of models with different decision periods handled by the Unity implementation)
+def __build_all_evaluation_environments_with_config_list(task_agent_models_dir_name, evaluation_config_file, comparison_file_name, environment_config_list_file, number_of_environments, start_index=0, time_scale=20):
     total_number = generate_Config_files_directory(environment_config_list_file, number_of_environments, False, start_index)
 
     conf_files = [f for f in Path("envConf").glob('*.json') if f.is_file()]
@@ -109,22 +141,15 @@ def __build_all_evaluation_environments_with_config_list(ball_agent_models_dir_n
 
     for conf_file in conf_files:
         print("building step {}/{}...".format(count, total_number))
-
-        model_dir = Path('..', 'Assets', 'Models', ball_agent_models_dir_name)
-
-        sub_dirs = [d for d in model_dir.glob('*') if d.is_dir()]
-
-        dir = __get_model_for_decision_period(sub_dirs, conf_file)
-
-        onnx_filename = list(dir.glob("3DBall*.onnx"))[0].name
         
         returncode = call_function("BuildScript.BuildEvaluationEnvironment",
                                    Path(environment_config_list_file).stem, #e.g. Session1
                                    Path("config", conf_file), #e.g. config\envConf\EnvAfD3RtAhcTfTBtN1000NS1000S0.05SM0.01U0.1O0.9RT0.5.json
-                                   Path(ball_agent_models_dir_name, dir.name, onnx_filename), #e.g. Session1\model_name\model.onnx
+                                   task_agent_models_dir_name, #e.g. model_name\model.asset
                                    Path("config", evaluation_config_file), 
+                                   time_scale,
                                    comparison_file_name,
-                                   logFile=Path("..", "Logs", "Builds", ball_agent_models_dir_name, dir.name,"LogFileBuild.txt"))
+                                   logFile=Path("..", "Logs", "Builds", task_agent_models_dir_name, "LogFileBuild.txt"))
         
         if returncode != 0:
             break

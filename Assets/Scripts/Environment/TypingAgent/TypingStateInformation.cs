@@ -5,6 +5,25 @@ using UnityEngine;
 
 public class TypingStateInformation : IStateInformation
 {
+    [Measure]
+    public float FingerVelocityX { get; set; }
+
+    [Measure]
+    public float FingerVelocityY { get; set; }
+
+    [Measure]
+    public int LastPressedButton { get; set; }
+
+    [Measure]
+    public string WrittenText { get; set; }
+
+    [Measure]
+    public string TargetText { get; set; }
+
+    [Measure]
+    public float LevenshteinDistance { get; set; }
+
+
     public Array AveragePerformedActionsDiscretizedSpace { get; set; }
     public Dictionary<Type, Array> AverageReactionTimesDiscretizedSpace { get; set; }
 

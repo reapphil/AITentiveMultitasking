@@ -123,7 +123,7 @@ The script will generate the necessary configuration files based on the `environ
 		"observationProbability": [0.001, 0.005, 0.01],
 		"constantReactionTime": [0],
 		"oldDistributionPersistenceTime": [0, 0.1, 0.2, 0.3]
-    	}
+    }
 } 
 ```
 
@@ -138,17 +138,17 @@ The evaluation returns the behavior measurement of the specified agent configura
 
   ...
 
-	"behavioralDataCollectionSettings": {
-		"collectDataForComparison": true,
-		"maxNumberOfActions": 300000,
-	    	"numberOfAreaBins_BehavioralData": 196,
-	    	"numberOfBallVelocityBinsPerAxis_BehavioralData": 5,
-		"numberOfAngleBinsPerAxis": 4,
-	    	"numberOfDistanceBins": 12,
-	    	"numberOfDistanceBins_velocity": 12,
-		"numberOfActionBinsPerAxis": 5,
-		"numberOfTimeBins": 5
-	} 
+  "behavioralDataCollectionSettings": {
+	"collectDataForComparison": true,
+	"maxNumberOfActions": 300000,
+    "numberOfAreaBins_BehavioralData": 196,
+    "numberOfBallVelocityBinsPerAxis_BehavioralData": 5,
+	"numberOfAngleBinsPerAxis": 4,
+    "numberOfDistanceBins": 12,
+    "numberOfDistanceBins_velocity": 12,
+	"numberOfActionBinsPerAxis": 5,
+	"numberOfTimeBins": 5
+    } 
 }
 ```
 
@@ -173,4 +173,6 @@ The function takes the following parameters:
 
 
 ## Next Step
-The last stage involves comparing the behavioral measurements through distance calculation. The [User Study: Results and Setup](User-Study-Results-and-Setup.md) page demonstrates how this was done for ["Supporting Task Switching with Reinforcement Learning"](https://dl.acm.org/doi/10.1145/3613904.3642063).
+The last stage involves comparing the behavioral measurements through distance calculation.  
+The [User Study: Results and Setup](User-Study-Results-and-Setup.md) page demonstrates how this was done for ["Supporting Task Switching with Reinforcement Learning"](https://dl.acm.org/doi/10.1145/3613904.3642063).  
+Additionally, the [Ray Tune: Hyperparameter Optimization](Ray-Tune-HPO.md) page describes how the repository supports automated hyperparameter optimization to further improve model performance.

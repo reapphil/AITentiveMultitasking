@@ -9,25 +9,30 @@ using Random = UnityEngine.Random;
 public class OverheadSign : MonoBehaviour {
     public OverheadSignSingle[] signList = { };
 
-    private Lane lane = Lane.Center;
+    public Lane Lane { get; private set; } = Lane.Center;
+
+    public event Action<Lane> TargetLaneChanged;
+
+
+    private Road _road;
+
     
-    private GameManager gameManager;
-    private Road road;
-    
-    private void Awake() {
-        gameManager = GameManager.Instance;
-        road = transform.parent.GetComponent<Road>();
+    private void Awake() 
+    {
+        _road = transform.parent.GetComponent<Road>();
     }
     
     
-    public List<SignState> GetSignStates() {
+    public List<SignState> GetSignStates() 
+    {
         return signList.Select(overheadSignSingle => overheadSignSingle.signState).ToList();
     }
 
     /*
      * From left to right 0 - X
      */
-    private Lane GetActiveLine() {
+    private Lane GetActiveLine() 
+    {
         int index = signList.ToList().FindIndex(e => e.signState == SignState.Free);
         if (Enum.IsDefined(typeof(Lane), index)) {
             return (Lane)index;
@@ -37,7 +42,8 @@ public class OverheadSign : MonoBehaviour {
         return Lane.Center;
     }
 
-    public Lane RandomSigns(Lane previousLane) {
+    public Lane AssignRandomSign(Lane previousLane) 
+    {
         Lane freeLane = EnumHelper.GetRandomEnumValue<Lane>();
 
         while (freeLane == previousLane) {
@@ -49,27 +55,28 @@ public class OverheadSign : MonoBehaviour {
                 signList[0].SetSignState(SignState.Free);
                 signList[1].SetSignState(SignState.Blocked);
                 signList[2].SetSignState(SignState.Blocked);
-                lane = Lane.Left;
+                Lane = Lane.Left;
                 break;
             case Lane.Center:
                 signList[0].SetSignState(SignState.Blocked);
                 signList[1].SetSignState(SignState.Free);
                 signList[2].SetSignState(SignState.Blocked);
-                lane = Lane.Center;
+                Lane = Lane.Center;
                 break;
             case Lane.Right:
                 signList[0].SetSignState(SignState.Blocked);
                 signList[1].SetSignState(SignState.Blocked);
                 signList[2].SetSignState(SignState.Free);
-                lane = Lane.Right;
+                Lane = Lane.Right;
                 break;
         }
         
-        return lane;
+        return Lane;
         
     }
 
-    public Lane SetSigns(SignState[] newSignStates) {
+    public Lane SetSigns(SignState[] newSignStates) 
+    {
         if (signList.Length < newSignStates.Length) {
             return 0;
         }
@@ -78,24 +85,20 @@ public class OverheadSign : MonoBehaviour {
             signList[i].SetSignState(newSignStates[i]);
         }
 
-        lane = GetActiveLine();
+        Lane = GetActiveLine();
         
-        return lane;
+        return Lane;
         
     }
 
 
-    private void OnTriggerEnter(Collider other) {
+    private void OnTriggerEnter(Collider other) 
+    {
         // Debug.Log("LANE CHANGE");
         if (other.CompareTag("PlayerCar")) {
-            if (gameManager.LaneChangeInProgress) {
-                gameManager.PerfLogWriter.WriteInfoLine(InfoLineType.LaneChangeFailed,(float) gameManager.TargetLaneOfLaneChange);
-            }
-            gameManager.PerfLogWriter.WriteInfoLine(InfoLineType.LaneChangeStart,(float) lane);
-            gameManager.PerfLogWriter.WriteInfoLine(InfoLineType.OptimalLaneChangeStart,(float) lane);
-            gameManager.LaneChangeInProgress = true;
-            gameManager.TargetLaneOfLaneChange = lane;
-            road.LoggedOptimalLaneChangeEnd = false;
+            TargetLaneChanged?.Invoke(Lane);
+
+            _road.LoggedOptimalLaneChangeEnd = false;            
         }
     }
 }

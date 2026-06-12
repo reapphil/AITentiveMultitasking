@@ -18,7 +18,7 @@ public class IMotionsAPI : MonoBehaviour
         SupervisorAgent.OnStartEpisode += SendEpisodeStartEvent;
         SupervisorAgent.EndEpisodeEvent += SendEpisodeEndEvent;
 
-        _supervisorAgent = SupervisorAgent.GetSupervisor(gameObject);
+        _supervisorAgent = SupervisorAgent.GetSupervisor();
 
         _ballAgents = _supervisorAgent.GetBallAgents();
     }
@@ -49,7 +49,7 @@ public class IMotionsAPI : MonoBehaviour
         }
     }
 
-    private void SendTaskSwitchEvent(double timeBetweenSwitches, ISupervisorAgent supervisorAgent, bool isNewEpisode)
+    private void SendTaskSwitchEvent(double timeBetweenSwitches, int targetTask, bool isNewEpisode, bool wasRequestedBySystem, Switcher switcher)
     {
         if (!isNewEpisode)
         {

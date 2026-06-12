@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
+using Unity.Collections;
 
 public class CrossedBinTests
 {
@@ -96,22 +97,33 @@ public class CrossedBinTests
 
         //13/10 = 1.3
 
-        float v1 = 3;
+        float v1 = -3;
         int bin = 0;
 
         int[] array = PositionConverter.GetCrossedBins1DList(v1, bin, numberOfBins, rangeMin, rangeMax).ToArray();
-        Assert.AreEqual(2, array.Length);
-        Assert.AreEqual(1, array[0]);
-        Assert.AreEqual(2, array[1]);
+        Assert.AreEqual(3, array.Length);
+        Assert.AreEqual(1, array[1]);
+        Assert.AreEqual(2, array[2]);
 
-        v1 = -4;
+        v1 = 4;
         bin = 9;
 
         array = PositionConverter.GetCrossedBins1DList(v1, bin, numberOfBins, rangeMin, rangeMax).ToArray();
-        Assert.AreEqual(3, array.Length);
-        Assert.AreEqual(8, array[0]);
-        Assert.AreEqual(7, array[1]);
-        Assert.AreEqual(6, array[2]);
+        Assert.AreEqual(4, array.Length);
+        Assert.AreEqual(8, array[1]);
+        Assert.AreEqual(7, array[2]);
+        Assert.AreEqual(6, array[3]);
+
+        numberOfBins = 20;
+
+        //13/10 = 1.3
+
+        v1 = -0.4f;
+        bin = 0;
+
+        array = PositionConverter.GetCrossedBins1DList(v1, bin, numberOfBins, rangeMin, rangeMax).ToArray();
+        Assert.AreEqual(2, array.Length);
+        Assert.AreEqual(1, array[1]);
     }
 
     [Test]
@@ -123,7 +135,7 @@ public class CrossedBinTests
 
         //13/10 = 1.3
 
-        float v1 = 3;
+        float v1 = -3;
         int bin = 0;
 
         int[] array = PositionConverter.GetCrossedBins1DNativeList(v1, bin, numberOfBins, rangeMin, rangeMax).ToArray();
@@ -131,7 +143,7 @@ public class CrossedBinTests
         Assert.AreEqual(1, array[0]);
         Assert.AreEqual(2, array[1]);
 
-        v1 = -4;
+        v1 = 4;
         bin = 9;
 
         array = PositionConverter.GetCrossedBins1DNativeList(v1, bin, numberOfBins, rangeMin, rangeMax).ToArray();
@@ -139,6 +151,14 @@ public class CrossedBinTests
         Assert.AreEqual(8, array[0]);
         Assert.AreEqual(7, array[1]);
         Assert.AreEqual(6, array[2]);
+
+        numberOfBins = 20;
+        v1 = -0.4f;
+        bin = 0;
+
+        array = PositionConverter.GetCrossedBins1DNativeList(v1, bin, numberOfBins, rangeMin, rangeMax).ToArray();
+        Assert.AreEqual(1, array.Length);
+        Assert.AreEqual(1, array[0]);
     }
 
     //            2,5

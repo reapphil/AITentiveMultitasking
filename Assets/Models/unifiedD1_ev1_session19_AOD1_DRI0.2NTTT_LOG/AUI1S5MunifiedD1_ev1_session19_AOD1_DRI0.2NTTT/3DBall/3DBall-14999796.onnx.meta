@@ -1,5 +1,5 @@
 fileFormatVersion: 2
-guid: a1d3b98348ff4524395ca5874f4768a0
+guid: 0550a87e609482641913e9d7418e56d3
 ScriptedImporter:
   internalIDToNameTable: []
   externalObjects: {}
@@ -7,8 +7,7 @@ ScriptedImporter:
   userData: 
   assetBundleName: 
   assetBundleVariant: 
-  script: {fileID: 11500000, guid: 683b6cb6d0a474744822c888b46772c9, type: 3}
-  optimizeModel: 1
-  forceArbitraryBatchSize: 1
-  treatErrorsAsWarnings: 0
-  importMode: 1
+  script: {fileID: 11500000, guid: f22407ba6b4157b4a93d0a670bd3dd57, type: 3}
+  dynamicDimConfigs:
+  - name: batch
+    size: -1

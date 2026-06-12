@@ -2,22 +2,20 @@
 %TAG !u! tag:unity3d.com,2011:
 --- !u!78 &1
 TagManager:
-  serializedVersion: 2
+  serializedVersion: 3
   tags:
-  - SelfDriving
-  - symbol_O
-  - ground
-  - target
-  - Task
-  - AgentCar
   - PlayerCar
-  - symbol_X
-  - agent
+  - Task
+  - symbol_O
+  - SelfDriving
+  - AgentCar
+  - Observable
+  - DetailedVisionMesh
   layers:
   - Default
   - TransparentFX
   - Ignore Raycast
-  - 
+  - InactiveTaskPostProcessing
   - Water
   - UI
   - 
@@ -50,3 +48,5 @@ TagManager:
   - name: Default
     uniqueID: 0
     locked: 0
+  m_RenderingLayers:
+  - Default

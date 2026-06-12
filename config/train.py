@@ -7,6 +7,8 @@ import unity_helper
 import time
 import textUtils
 import os
+import yaml
+import ray_tune_hpo
 
 import numpy as np
 np.float = float
@@ -14,27 +16,69 @@ np.float = float
 
 def Main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("model_config_file", help="Config file in YAML format of the hyperparameters for model training.", type=str)
-    parser.add_argument("environment_config_file", help="Config file in JSON format consisting of the different parameters", type=str)
-    parser.add_argument("session_dir", help="Directory where the models are saved.", type=str)
+    parser.add_argument(
+        "model_config_file",
+        type=str,
+        help=(
+            "Path to the YAML configuration file. "
+            "This can be either a standard ML-Agents trainer config (for example a PPO YAML) "
+            "that specifies concrete hyperparameters, or an HPO controller YAML that contains "
+            "a top-level 'hpo:' section defining a hyperparameter search space. "
+            "If an HPO config is detected, Ray Tune will be launched automatically to perform optimization."
+        ),
+    )
+    parser.add_argument(
+        "environment_config_file",
+        help="JSON configuration file that defines the Unity environment build parameters.",
+        type=str,
+    )
+    parser.add_argument(
+        "session_dir",
+        help="Name of the session directory where trained models and logs are stored inside Assets/Models/.",
+        type=str,
+    )
+    parser.add_argument(
+        "--num-ray-envs",
+        "-r",
+        help="Number of Unity environments to run in parallel. Default is auto-detected.",
+        type=int,
+    )
+    parser.add_argument(
+        "--monitor-training",
+        "-m",
+        action="store_true",
+        help="Enable watchdog monitoring to detect trainer stalls and dump diagnostic information."
+    )
 
-    args = parser.parse_args()
+    args, ml_args = parser.parse_known_args()
+
+    if __is_hpo_config(args.model_config_file):
+        ray_tune_hpo.run_hpo(
+            hpo_config_file=args.model_config_file,
+            environment_config_file=args.environment_config_file,
+            session_dir=args.session_dir,
+            num_ray_envs=args.num_ray_envs,
+            ml_args=ml_args
+        )
+        return
 
     startTime = time.time()
 
     train_model(model_config_file = args.model_config_file, 
                 environment_config_file = args.environment_config_file, 
-                session_dir = args.session_dir)
+                session_dir = args.session_dir,
+                ml_args = ml_args,
+                monitor_training = args.monitor_training)
     enrich_model(model_config_file = args.model_config_file, 
-                environment_config_file = args.environment_config_file, 
-                session_dir = args.session_dir)
+                 environment_config_file = args.environment_config_file, 
+                 session_dir = args.session_dir)
 
     endTime = time.time()
 
     textUtils.printElapsedTime(startTime, endTime, "train")
 
 
-def train_model(model_config_file, environment_config_file, session_dir):
+def train_model(model_config_file, environment_config_file, session_dir, ml_args, monitor_training):
     session_dir = __get_top_level(session_dir)
 
     model_name = textUtils.get_model_name(model_config_file = model_config_file, 
@@ -52,7 +96,12 @@ def train_model(model_config_file, environment_config_file, session_dir):
         print("Error in Build: check LogFileBuild.txt for more details.")
         exit()
 
-    unity_helper.start_training(model_config_file, session_dir, model_name, resume)
+    unity_helper.start_training(model_config_file = model_config_file, 
+                                session_dir = session_dir, 
+                                model_name = model_name,
+                                resume = resume,
+                                ml_args = ml_args,
+                                monitor_training = monitor_training)
 
 
 def enrich_model(model_config_file, environment_config_file, session_dir):
@@ -84,7 +133,8 @@ def __check_for_existing_model(model_path):
 
         if  i == "o" or i == "O":
             print("Deleting of old session id...")
-            shutil.rmtree(model_path)
+            long_path = r"\\?\{}".format(model_path.resolve())
+            shutil.rmtree(long_path)
             try:
                 Path.unlink(Path(str(model_path) + '.meta'))
             except FileNotFoundError: 
@@ -110,6 +160,14 @@ def __get_top_level(file_path):
     top_level_directory = path_components[-1]
     
     return top_level_directory
+
+def __is_hpo_config(path):
+    try:
+        with open(path, "r") as f:
+            y = yaml.safe_load(f)
+        return isinstance(y, dict) and "hpo" in y
+    except Exception:
+        return False
 
 
 if __name__ == '__main__':

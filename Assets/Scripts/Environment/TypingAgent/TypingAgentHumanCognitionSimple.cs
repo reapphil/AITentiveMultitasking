@@ -1,3 +1,6 @@
+using System.Collections.Generic;
+using System.Linq;
+using Unity.MLAgents;
 using Unity.MLAgents.Actuators;
 using Unity.MLAgents.Policies;
 using Unity.MLAgents.Sensors;
@@ -11,15 +14,23 @@ public class TypingAgentHumanCognitionSimple : TypingAgentHumanCognition
 
     private string _observationString;
 
+    private bool _useActionMasking = false;
+
 
     public override void CollectObservations(VectorSensor sensor)
     {
+        if (_currentQnA == null)
+        {
+            return;
+        }
+
         _beliefTarget = GetTarget(_currentQnA.Answer, _beliefWrittenAnswer);
 
         sensor.AddOneHotObservation(MapCharToAction((int)_beliefTarget), 31);
         sensor.AddOneHotObservation(MapCharToAction(GetButtonCharValue(GetBeliefFingerButton())), 31);
+        sensor.AddObservation(1 - _entropy01); //This was added later; moving it above other observations would break compatibility with older models.
 
-        Vector2 distance = GetScreenPositionInKeyboardCanvasSpace((Vector2)FingerPositionStateSpace.GetScreenCoordinatesForGameObject(GetButton(_beliefTarget))) - GetBeliefFingerPositionKeyboardSpace();
+        Vector2 distance = _coordinateConverter.ImageToKeyboardCanvasSpace((Vector2)_coordinateConverter.GetCoordinatesForGameObject(GetButton(_beliefTarget), FingerPositionStateSpace), KeyboardRectTransform, FingerPositionStateSpace) - GetBeliefFingerPositionKeyboardSpace();
 
         string observationString = string.Format("OBSERVATION: Finger Belief Position: {0} (Button: {1}), Target: {2}, Distance: {3}, Belief Written Answer: {4}", GetBeliefFingerPositionKeyboardSpace(), GetButtonCharValue(GetBeliefFingerButton()).ToEscapedString(), _beliefTarget, distance, _beliefWrittenAnswer);
 
@@ -37,7 +48,7 @@ public class TypingAgentHumanCognitionSimple : TypingAgentHumanCognition
         ActionSegment<int> discreteActionsOut = actionsOut.DiscreteActions;
 
         //random testing value for sigma
-        continuousActionsOut[0] = 0f;
+        continuousActionsOut[0] = SigmaHeuristic;
 
         discreteActionsOut[0] = 0;
 
@@ -50,10 +61,35 @@ public class TypingAgentHumanCognitionSimple : TypingAgentHumanCognition
             {
                 discreteActionsOut[0] = 1;
             }
+            if (_lastPressedKey == '-')
+            {
+                discreteActionsOut[1] = 27;
+            }
+            if (_lastPressedKey == '<')
+            {
+                discreteActionsOut[1] = 28;
+            }
         }
         else
         {
             discreteActionsOut[1] = 31;
+        }
+    }
+
+    public override void WriteDiscreteActionMask(IDiscreteActionMask actionMask)
+    {
+        if (_useActionMasking)
+        {
+            List<char> uniqueLetters = GetUniqueLettersInText(_currentQnA.Answer);
+
+            for (int i = 0; i < 32; i++) 
+            {
+                actionMask.SetActionEnabled(branch: 1, actionIndex: i, isEnabled: uniqueLetters.Contains((char)MapActionToChar(i)));
+            }
+
+            actionMask.SetActionEnabled(branch: 1, actionIndex: 27, isEnabled: true); //DEL
+            actionMask.SetActionEnabled(branch: 1, actionIndex: 28, isEnabled: true); //Enter
+            //actionMask.SetActionEnabled(branch: 1, actionIndex: 31, isEnabled: true); //no key
         }
     }
 
@@ -67,15 +103,32 @@ public class TypingAgentHumanCognitionSimple : TypingAgentHumanCognition
             return new Vector2(0, 0);
         }
 
-        return (Vector2)FingerPositionStateSpace.GetScreenCoordinatesForGameObject(GetButton((char)MapActionToChar(button))) - GetKeyboardCanvasSpaceInScreenPosition(GetBeliefFingerPositionKeyboardSpace());
+        return (Vector2)_coordinateConverter.GetCoordinatesForGameObject(GetButton((char)MapActionToChar(button)), FingerPositionStateSpace) - _coordinateConverter.KeyboardCanvasToImageSpace(GetBeliefFingerPositionKeyboardSpace(), KeyboardRectTransform, FingerPositionStateSpace);
     }
 
     protected override float GetFingerSigma(ActionBuffers actionBuffers)
     {
-        return Mathf.Clamp01(actionBuffers.ContinuousActions[0]);
+        int buttonId = actionBuffers.DiscreteActions[1];
+        GameObject button = GetButton((char)MapActionToChar(buttonId));
+
+        if (button == null)
+        {
+            return 0;
+        }
+
+        Vector2 fingerVelocity = GetFingerVelocity(actionBuffers);
+        float weff = CRUtil.GetEffectiveTargetWidth(fingerVelocity, _coordinateConverter.GetGameObjectSize(button, FingerPositionStateSpace));
+
+        return UseViewportSpace ? ScaleSigma(actionBuffers.ContinuousActions[0]) * weff : Mathf.Clamp01(actionBuffers.ContinuousActions[0]);
     }
 
     protected override bool IsMouseMode() => false;
+
+    protected override void UpdateEnvironmentParameters()
+    {
+        base.UpdateEnvironmentParameters();
+        _useActionMasking = Academy.Instance.EnvironmentParameters.GetWithDefault("UseActionMasking", 0f) > 0.5f;
+    }
 
 
     private int MapActionToChar(int index)
@@ -152,5 +205,17 @@ public class TypingAgentHumanCognitionSimple : TypingAgentHumanCognition
             _lastPressedKey = e.character;
             _keyPressed = true;
         }
+    }
+
+    private List<char> GetUniqueLettersInText(string input)
+    {
+        HashSet<char> uniqueChars = new HashSet<char>();
+
+        foreach (char c in input)
+        {
+            uniqueChars.Add(c);
+        }
+
+        return new List<char>(uniqueChars);
     }
 }

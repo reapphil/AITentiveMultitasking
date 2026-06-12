@@ -22,6 +22,42 @@ namespace System
             return (T)Copy((Object)original);
         }
 
+        public static T ShallowCopy<T>(this T original)
+        {
+            return (T)ShallowCopy((Object)original);
+        }
+
+        public static object ShallowCopy(this object source)
+        {
+            if (source == null) return null;
+
+            Type type = source.GetType();
+            object copy = Activator.CreateInstance(type);
+
+            // Copy public instance fields
+            foreach (var field in type.GetFields(BindingFlags.Public | BindingFlags.Instance))
+            {
+                if (IsShallowCopyable(field.FieldType))
+                {
+                    var value = field.GetValue(source);
+                    field.SetValue(copy, value);
+                }
+            }
+
+            // Copy public properties with both getter and setter
+            foreach (var prop in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+            {
+                if (!prop.CanRead || !prop.CanWrite) continue;
+                if (IsShallowCopyable(prop.PropertyType))
+                {
+                    var value = prop.GetValue(source, null);
+                    prop.SetValue(copy, value, null);
+                }
+            }
+
+            return copy;
+        }
+
 
         private static Object InternalCopy(Object originalObject, IDictionary<Object, Object> visited)
         {
@@ -45,6 +81,11 @@ namespace System
             CopyFields(originalObject, visited, cloneObject, typeToReflect);
             RecursiveCopyBaseTypePrivateFields(originalObject, visited, cloneObject, typeToReflect);
             return cloneObject;
+        }
+
+        private static bool IsShallowCopyable(Type type)
+        {
+            return type.IsPrimitive || type.IsEnum || type == typeof(string) || type.IsValueType;
         }
 
         private static void RecursiveCopyBaseTypePrivateFields(object originalObject, IDictionary<object, object> visited, object cloneObject, Type typeToReflect)

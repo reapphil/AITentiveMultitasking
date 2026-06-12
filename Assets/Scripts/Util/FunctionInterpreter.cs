@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq.Expressions;
 using System.Text.RegularExpressions;
 using NCalc;
+using UnityEngine;
 using Expression = NCalc.Expression;
 
 public class FunctionInterpreter

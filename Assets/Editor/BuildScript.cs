@@ -1,18 +1,11 @@
 using UnityEditor;
 using UnityEngine;
 using UnityEditor.Build.Reporting;
-using UnityEditor.SceneManagement;
 using System;
 using System.IO;
 using NUnit.Framework;
-using System.Reflection;
-using Newtonsoft.Json;
-using UnityEngine.SceneManagement;
 using System.Collections.Generic;
-using Parlot.Fluent;
-using static PlasticGui.LaunchDiffParameters;
-using static UnityEditor.Sprites.Packer;
-using Utils;
+
 
 public class BuildScript
 {
@@ -21,6 +14,8 @@ public class BuildScript
 
     public static void BuildTrainingEnvironment()
     {
+        IsDevelopmentBuild = true;
+
         List<string> args = APIHelper.GetArgs();
         string confFile = args[0];
 
@@ -73,19 +68,36 @@ public class BuildScript
         ((BalancingTaskSettings)settings[typeof(BalancingTaskSettings)]).decisionPeriod = 0;
         BuildEnvironment(settings, buildPath, Validator.ValidateAbc);
     }
+
     public static void BuildEvaluationEnvironment()
     {
         List<string> args = APIHelper.GetArgs();
         string buildName = args[0];
         string confFile = args[1];
         string ballAgentModelName = args[2];
-        string evalConfFile = args[3]; ;
-        string comparisonFileName = args.Count >= 5 ? args[4] : "";
+        string evalConfFile = args[3];
+
+        int timeScale;
+        try
+        {
+            timeScale = Int32.Parse(args[4]);
+        }
+        catch (FormatException)
+        {
+            timeScale = 20;
+        }
+        
+        string comparisonFileName = args.Count >= 6 ? args[5] : "";
         bool overwriteOldEvaluation = args.Contains("-o") ? true : false;
         string[] parts = confFile.Split('.');
         Assert.AreEqual("json", parts[parts.Length - 1]);
-        parts = ballAgentModelName.Split('.');
-        Assert.AreEqual("asset", parts[parts.Length - 1]);
+
+        if (ballAgentModelName != " ")
+        {
+            parts = ballAgentModelName.Split('.');
+            Assert.AreEqual("asset", parts[parts.Length - 1]);
+        }
+
         parts = comparisonFileName.Split('.');
         bool comparisonFileGiven = false;
         if ("json" == parts[parts.Length - 1])
@@ -111,19 +123,32 @@ public class BuildScript
         Dictionary<Type, ISettings> evaluationSettings = SettingsLoader.LoadSettings(evalConfFile);
 
         ((Hyperparameters)settings[typeof(Hyperparameters)]).saveBehavioralData = true;
-        settings[typeof(BehavioralDataCollectionSettings)] = evaluationSettings[typeof(BehavioralDataCollectionSettings)];
+
+        if (evaluationSettings.ContainsKey(typeof(BehavioralDataCollectionSettings)))
+        { 
+            settings[typeof(BehavioralDataCollectionSettings)] = evaluationSettings[typeof(BehavioralDataCollectionSettings)];
+        }
+        else
+        {
+            evaluationSettings[typeof(BehavioralDataCollectionSettings)] = new BehavioralDataCollectionSettings();
+            settings[typeof(BehavioralDataCollectionSettings)] = new BehavioralDataCollectionSettings();
+        }
 
         //TODO: Currently the values of the given settings are not nullable, so that it could be that the default value would be a valid definition but it would not be assigned.
         if (evaluationSettings.ContainsKey(typeof(SupervisorSettings)))
         {
             Util.AssignNonDefault((SupervisorSettings)settings[typeof(SupervisorSettings)], (SupervisorSettings)evaluationSettings[typeof(SupervisorSettings)]);
+        }
+
+        if (evaluationSettings.ContainsKey(typeof(BalancingTaskSettings)))
+        {
             Util.AssignNonDefault((BalancingTaskSettings)settings[typeof(BalancingTaskSettings)], (BalancingTaskSettings)evaluationSettings[typeof(BalancingTaskSettings)]);
         }
 
         //The following naming convention leads to too long paths: hyperparametersBase.behavioralDataCollectionSettings.fileNameForBehavioralData = Path.GetFileNameWithoutExtension(confFile) + ".json";
         ((BehavioralDataCollectionSettings)settings[typeof(BehavioralDataCollectionSettings)]).fileNameForBehavioralData = string.Format("eval{0}.json", DateTime.Now.ToString("yyyyMMddHHmm"));
         //higher time scale result in an unprecise time measurements
-        ((Hyperparameters)settings[typeof(Hyperparameters)]).timeScale = 20;
+        ((Hyperparameters)settings[typeof(Hyperparameters)]).timeScale = timeScale;
         BehavioralDataCollectionSettings behavioralDataCollectionSettings = evaluationSettings[typeof(BehavioralDataCollectionSettings)] as BehavioralDataCollectionSettings;
 
         if (comparisonFileGiven)
@@ -144,9 +169,9 @@ public class BuildScript
             Assert.AreEqual("asset", parts[parts.Length - 1]);
         }
 
-        ((Hyperparameters)settings[typeof(Hyperparameters)]).taskModels["BallAgent"] = ballAgentModelName;
+        ((Hyperparameters)settings[typeof(Hyperparameters)]).taskModels["BallAgent"] = ballAgentModelName != "" ?  ballAgentModelName : ((Hyperparameters)settings[typeof(Hyperparameters)]).taskModels["BallAgent"];
 
-        BuildEnvironment(settings, buildPath, Validator.ValidateEvaluation);
+        BuildEnvironment(settings, buildPath);
     }
 
     private static BuildPlayerOptions CreateBuildPlayerOptions(bool cleanBuild = true)
@@ -186,12 +211,12 @@ public class BuildScript
         }
     }
 
-    private static void BuildEnvironment(Dictionary<Type, ISettings> settings, string buildPath, Action<Dictionary<Type, ISettings>> validate)
+    private static void BuildEnvironment(Dictionary<Type, ISettings> settings, string buildPath, Action<Dictionary<Type, ISettings>> validate = null)
     {
         string workingDirectory = Application.dataPath;
         workingDirectory = workingDirectory.Replace("Assets", ".");
 
-        validate(settings);
+        validate?.Invoke(settings);
 
         string oldScenePath = SceneManagement.ConfigSceneWithBackUp(settings);
 

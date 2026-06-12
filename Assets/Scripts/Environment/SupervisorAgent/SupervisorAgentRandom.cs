@@ -1,12 +1,10 @@
-﻿using System;
-using System.Collections;
-using System.Collections.Generic;
-using Unity.MLAgents;
+﻿using System.Collections.Generic;
+using System.Linq;
 using Unity.MLAgents.Actuators;
+using Unity.MLAgents.Policies;
 using Unity.MLAgents.Sensors;
+
 using UnityEngine;
-using UnityEngine.Assertions;
-using UnityEngine.UI;
 using Debug = UnityEngine.Debug;
 using Random = System.Random;
 
@@ -28,11 +26,13 @@ namespace Supervisor
         //defined in DecisionRequestIntervalInSeconds. If the Ball fell off a platform, the episode ends and a negative reward is given.
         public override void OnActionReceived(ActionBuffers actionBuffers)
         {
-            int action = UseHeuristic ? actionBuffers.DiscreteActions[0] : _rand.Next(0, Tasks.Length);
+            int action = UsesHeuristic ? actionBuffers.DiscreteActions[0] : GetRandomNotIdleTask();
 
             Act(action);
-            ResolveInteraction(actionBuffers.DiscreteActions[0]);
+            ResolveInteraction(action);
         }
+
+        public override void WriteDiscreteActionMask(IDiscreteActionMask actionMask) {}
 
 
         protected override void OnEnable()
@@ -45,7 +45,6 @@ namespace Supervisor
         protected override void OnDisable()
         {
             base.OnDisable();
-
             SupervisorAgent.OnTaskSwitchCompleted -= UpdateSwitchingInterval;
         }
 
@@ -63,14 +62,20 @@ namespace Supervisor
             }
         }
 
+        public override void CollectObservations(VectorSensor sensor)
+        {
+            sensor.AddObservation(0); //Dummy Value;
+        }
+
 
         private new void Awake()
         {
             base.Awake();
+            AssignDummyModel();
             UpdateSwitchingInterval();
         }
 
-        private void UpdateSwitchingInterval(double timeBetweenSwitches = 0, ISupervisorAgent supervisorAgent = default, bool isNewEpisode = false)
+        private void UpdateSwitchingInterval(double timeBetweenSwitches = 0, int targetTask = default, bool isNewEpisode = false, bool wasDecisionRequestedBySystem = false, Switcher switcher = default)
         {
             _chosenInterval = DecisionRequestIntervalInSeconds + _rand.NextDouble() * DecisionRequestIntervalRangeInSeconds - DecisionRequestIntervalRangeInSeconds / 2;
 
@@ -83,6 +88,32 @@ namespace Supervisor
 
             Debug.Log(string.Format("Time between task switches: {0}", timeBetweenSwitches));
             Debug.Log(string.Format("New update interval: {0}", _chosenInterval));
+        }
+
+        private void AssignDummyModel()
+        {
+            if (enabled) 
+            {
+                var model = Resources.Load<Unity.InferenceEngine.ModelAsset>("AUI");
+
+                BehaviorParameters behaviorParameters = GetComponent<BehaviorParameters>();
+
+                behaviorParameters.Model = model;
+                behaviorParameters.BrainParameters.VectorObservationSize = 1;
+            }
+        }
+
+        private int GetRandomNotIdleTask()
+        {
+            List<ITask> NonIdleTasks = Tasks.ToList().FindAll(task => !task.IsIdle);
+            int i = _rand.Next(0, NonIdleTasks.Count);
+
+            if (NonIdleTasks.IsNullOrEmpty())
+            {
+                return 0;
+            }
+
+            return GetTaskNumber(NonIdleTasks[i]);
         }
     }
 }

@@ -5,6 +5,49 @@ using UnityEngine;
 
 public class DrivingStateInformation : IStateInformation
 {
+    [Measure]
+    public float DistanceToNextSpeedSign { get; set; }
+
+    [Measure]
+    public float DistanceToNextOverheadSign { get; set; }
+
+    [Measure]
+    public float VelocityX { get; set; }
+
+    [Measure]
+    public float DistanceToTargetPosition { get; set; }
+
+    [Measure]
+    public float DistanceToTargetPositionX { get; set; }
+
+    [Measure]
+    public float DistanceToTargetSpeed { get; set; }
+
+    [Measure]
+    public bool WasCurrentTargetSpeedObserved { get; set; }
+
+    [Measure]
+    public bool WasNextTargetSpeedObserved { get; set; }
+
+    [Measure]
+    public bool WasCurrentTargetLaneObserved { get; set; }
+
+    [Measure]
+    public bool WasNextTargetLaneObserved { get; set; }
+
+    [Measure]
+    public float TargetSpeed { get; set; }
+
+    [Measure]
+    public float CurrentSpeed { get; set; }
+
+    [Measure]
+    public float TargetXPosition { get; set; }
+
+    [Measure]
+    public float CurrentXPosition { get; set; }
+
+
     public Array AveragePerformedActionsDiscretizedSpace { get; set; }
     public Dictionary<Type, Array> AverageReactionTimesDiscretizedSpace { get; set; }
 

@@ -1,10 +1,12 @@
+using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Data;
 using System.IO;
-using System;
-using UnityEngine;
-using System.Reflection;
 using System.Linq;
+using System.Reflection;
+using UnityEngine;
 
 public class LogToFile : MonoBehaviour
 {
@@ -34,30 +36,37 @@ public class LogToFile : MonoBehaviour
     public static void LogPropertiesFieldsOfObject(object obj)
     {
         BindingFlags bindingFlags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
-;
+
         MemberInfo[] members = obj.GetType().GetMemberInfos(bindingFlags);
 
-        string str = String.Format("Component {0} has the following parameters:\n", obj.GetType());
+        string str = String.Format("\nComponent {0} has the following parameters:\n", obj.GetType());
         foreach (var thisVar in members)
         {
             try
             {
                 if (thisVar.GetUnderlyingType() != typeof(char)) //chars are not correctly logged
                 {
-                    str += String.Format("{0} = {1}\n", thisVar.Name, thisVar.GetValue(obj));
+                    var value = thisVar.GetValue(obj);
+
+                    if (value is IEnumerable enumerable && value is not string && enumerable.Cast<object>().Count() < 4)
+                    {
+                        var items = enumerable.Cast<object>().Select(x => x?.ToString());
+                        str += $"\t{thisVar.Name} = [{string.Join(", ", items)}]\n";
+                    }
+                    else
+                    {
+                        str += $"\t{thisVar.Name} = {value}\n";
+                    }
                 }
             }
             catch (Exception e)
             {
-                if(e.InnerException != null && e.InnerException.GetType() == typeof(NotImplementedException))
+                var inner = e.InnerException;
+
+                if (inner is not NotImplementedException && inner is not NotSupportedException)
                 {
-                    Debug.Log(string.Format("{0}: {1}", thisVar.Name, "Not implemented."));
+                    Debug.LogWarning($"{obj}, {thisVar.Name}: {inner?.Message ?? e.Message}");
                 }
-                else
-                {
-                    Debug.LogWarning(string.Format("{0}: {1}", thisVar.Name, e));
-                }
-                
             }
         }
 

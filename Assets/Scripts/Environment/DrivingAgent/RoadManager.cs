@@ -1,30 +1,59 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using TMPro;
+using Unity.MLAgents;
 using UnityEngine;
 using Utils;
+using static UnityEngine.GraphicsBuffer;
+
+
+public class GameContext
+{
+    public readonly int MaxSpeed;
+    public readonly int MinSpeed;
+    public readonly int Step;
+    public readonly int SignEveryXRoad;
+
+    public GameContext(int maxSpeed, int minSpeed, int step, int signEveryXRoad)
+    {
+        MaxSpeed = maxSpeed;
+        MinSpeed = minSpeed;
+        Step = step;
+        SignEveryXRoad = signEveryXRoad;
+    }
+}
+
 
 public class RoadManager : MonoBehaviour 
 {
-    public static RoadManager Instance { get; private set; }
-
     [field: SerializeField]
     public GameObject RoadPrefab { get; set; }
     
     public float RoadLength { get; set; } // The length of the road segment
+
+    public event Action<Road> RoadSegmentHasChanged;
+
+    public event Action<Lane> TargetLaneChanged;
+
+    public event Action<int> TargetSpeedChanged;
 
 
     private Transform _spawnContainer;
 
     private GameObject[] _roadSegments;
 
-    private GameManager _gameManager;
-
     private int _overheadSignCounter = 0; //counter to check if overhead sign should be placed
 
     private int _lastIndex; // Index of the last segment
 
+    private GameContext _gameContext;
 
-    public void InitializeRoad(bool placeAgentOrPlayer) 
+
+    public void InitializeRoad(GameContext gameContext) 
     {
-        RoadPrefab.GetComponent<Road>().InitRoadLength(_gameManager);
+        _gameContext = gameContext;
+        RoadPrefab.GetComponent<Road>().InitRoadLength(_gameContext);
         RoadLength = Road.RoadLength;
         
         _overheadSignCounter = -1;
@@ -43,24 +72,39 @@ public class RoadManager : MonoBehaviour
         for (int i = 0; i < _roadSegments.Length; i++) {
             _roadSegments[i] = Instantiate(RoadPrefab, new Vector3(_spawnContainer.position.x, _spawnContainer.position.y, i * RoadLength - RoadLength),
                 Quaternion.identity, _spawnContainer);
-            _roadSegments[i].GetComponent<Road>().InitRoads(true,_overheadSignCounter <= 0);
+
+            Road road = _roadSegments[i].GetComponent<Road>();
+            road.PlayerEntered += OnPlayerEntered;
+            road.TargetLaneChanged += OnTargetLaneChanged;
+            road.TargetSpeedChanged += OnTargetSpeedChanged;
+
+            RoadContext roadContext = new RoadContext(
+                previousSpeed: GetPreviousSpeed(_roadSegments[i]),
+                previousLane: GetPreviousLane(_roadSegments[i]),
+                isSignActiveOnRoad: _overheadSignCounter <= 0,
+                gameContext: _gameContext
+            );
+
+            road.InitRoads(roadContext);
+            
             _overheadSignCounter++;
-            if (_overheadSignCounter.Equals(_gameManager.SignEveryXRoad))
+            if (_overheadSignCounter.Equals(_gameContext.SignEveryXRoad))
                 _overheadSignCounter = 0;
         }
 
-        _gameManager.SetCurrentRoadSegment(_roadSegments[0].GetComponent<Road>());
-        _gameManager.SetCurrentRoadSegment(_roadSegments[1].GetComponent<Road>());
+        RoadSegmentHasChanged.Invoke(_roadSegments[1].GetComponent<Road>());
+    }
 
-        if (placeAgentOrPlayer) {
-            _gameManager.PlaceAgentOnCurrentLane();
-        }
+    public void OnPlayerEntered(Road road)
+    {
+        RoadSegmentHasChanged.Invoke(road);
+        MoveLastRoadToFront();
     }
 
     public void MoveLastRoadToFront() 
     {
         _overheadSignCounter++;
-        if (_overheadSignCounter.Equals(_gameManager.SignEveryXRoad))
+        if (_overheadSignCounter.Equals(_gameContext.SignEveryXRoad))
             _overheadSignCounter = 0;
 
         Road roadToMove = _roadSegments[_lastIndex].GetComponent<Road>();
@@ -70,7 +114,8 @@ public class RoadManager : MonoBehaviour
         float newZPosition = _roadSegments[(_lastIndex + 1) % _roadSegments.Length].transform.localPosition.z + RoadLength * 2;
         roadToMove.gameObject.transform.localPosition = new Vector3(0, 0, newZPosition);
 
-        roadToMove.PlaceRoadSign(false, _overheadSignCounter == 0);
+        Lane previousLane = GetPreviousLane(roadToMove.gameObject);
+        roadToMove.PlaceRoadSign(previousLane);
 
         roadToMove.PlaceSpeedSign();
 
@@ -115,54 +160,73 @@ public class RoadManager : MonoBehaviour
         return previousRoadSpeed;
     }
 
-    public int GetNextSpeed(GameObject road, GameObject agent)
+    public MonoBehaviour GetNextObjectOnRoad<T>(GameObject targetRoad, GameObject agent) where T : MonoBehaviour
     {
-        int roadSpeed = -1;
+        GameObject[] roadsInFrontOfCar = _roadSegments.Where(x => x.transform.position.z >= targetRoad.transform.position.z).OrderBy(x => x.transform.position.z).ToArray();
 
-        for (int i = 0; i < _roadSegments.Length; i++)
+        foreach (GameObject road in roadsInFrontOfCar)
         {
-            if (_roadSegments[i] == road)
-            {
-                SpeedSign speedSignCurrentRoadSegment = _roadSegments[i].GetComponent<Road>().SpeedSign;
+            MonoBehaviour monoBehaviour = road.GetComponent<Road>().GetObjectOnRoad<T>();
 
-                if (agent.transform.position.z < speedSignCurrentRoadSegment.transform.position.z)
-                {
-                    roadSpeed = speedSignCurrentRoadSegment.SignSpeed;
-                }
-                else
-                {
-                    int nextIndex = (i + 1 + _roadSegments.Length) % _roadSegments.Length;
-                    roadSpeed = _roadSegments[nextIndex].GetComponent<Road>().SpeedSign.SignSpeed;
-                }
+            if (agent.transform.position.z < monoBehaviour.transform.position.z && monoBehaviour.gameObject.activeSelf)
+            {
+                return monoBehaviour;
             }
         }
 
-        return roadSpeed;
+        return null;
     }
 
-    public int GetDistanceToNextSpeedSign(GameObject road, GameObject agent)
+    public OverheadSignSingle GetNextTargetOverheadSignSingleOnRoad(GameObject targetRoad, GameObject agent)
     {
-        int distance = -1;
+        MonoBehaviour overheadSign = GetNextObjectOnRoad<OverheadSign>(targetRoad.gameObject, agent);
 
-        for (int i = 0; i < _roadSegments.Length; i++)
+        if (!overheadSign)
         {
-            if (_roadSegments[i] == road)
-            {
-                SpeedSign speedSignCurrentRoadSegment = _roadSegments[i].GetComponent<Road>().SpeedSign;
+            return null;
+        }
 
-                if (agent.transform.position.z < speedSignCurrentRoadSegment.transform.position.z)
-                {
-                    distance = (int)(speedSignCurrentRoadSegment.transform.position.z - agent.transform.position.z);
-                }
-                else
-                {
-                    int nextIndex = (i + 1 + _roadSegments.Length) % _roadSegments.Length;
-                    distance = (int)(_roadSegments[nextIndex].GetComponent<Road>().SpeedSign.transform.position.z - agent.transform.position.z);
-                }
+        foreach (Transform child in overheadSign.transform)
+        {
+            // Only check OverheadSign_Left / Center / Right
+            if (!child.name.StartsWith("OverheadSign_"))
+                continue;
+
+            Transform symbolX = child.Find("symbol_x");
+
+            if (symbolX != null && !symbolX.gameObject.activeSelf)
+            {
+                return child.gameObject.GetComponent<OverheadSignSingle>();
             }
         }
 
-        return distance;
+        return null;
+    }
+
+    public List<TextMeshPro> GetNextTargetSpeedTextMeshProOnRoad(GameObject targetRoad, GameObject agent)
+    {
+        SpeedSign speedSign = (SpeedSign)GetNextObjectOnRoad<SpeedSign>(targetRoad.gameObject, agent);
+
+        if (!speedSign)
+        {
+            return null;
+        }
+
+        return new List<TextMeshPro>() { speedSign.SpeedSignText, speedSign.SpeedSignText2 };
+    }
+
+    public int GetNextSpeed(GameObject road, GameObject agent)
+    {
+        SpeedSign speedSign = GetNextObjectOnRoad<SpeedSign>(road, agent) as SpeedSign;
+
+        return speedSign != null ? speedSign.SignSpeed : -1;
+    }
+
+    public int? GetDistanceToNextObject<T>(GameObject road, GameObject agent) where T : MonoBehaviour
+    {
+        MonoBehaviour objectOnRoad = GetNextObjectOnRoad<T>(road, agent) as T;
+
+        return objectOnRoad != null ? (int)(objectOnRoad.transform.position.z - agent.transform.position.z) : null;
     }
 
     public Vector3 GetCurrentEndOfRoad() 
@@ -172,19 +236,29 @@ public class RoadManager : MonoBehaviour
         return endPos;
     }
 
+    private void OnTargetLaneChanged(Lane lane)
+    {
+        TargetLaneChanged.Invoke(lane);
+    }
+
+    private void OnTargetSpeedChanged(int signSpeed)
+    {
+        TargetSpeedChanged.Invoke(signSpeed);
+    }
 
     private void Awake()
     {
         _spawnContainer = gameObject.GetSpawnContainer().transform;
+    }
 
-        // Check if instance already exists and if it's not this, then destroy this.
-        if (Instance != null && Instance != this)
+    private void OnDisable()
+    {
+        foreach (var roadSegment in _roadSegments) 
         {
-            Destroy(gameObject);
-            return;
-        }
-
-        Instance = this;
-        _gameManager = GameManager.Instance;
+            Road road = roadSegment.GetComponent<Road>();
+            road.PlayerEntered -= OnPlayerEntered;
+            road.TargetLaneChanged -= OnTargetLaneChanged;
+            road.TargetSpeedChanged -= OnTargetSpeedChanged;
+        } 
     }
 }

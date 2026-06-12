@@ -1,4 +1,7 @@
 {
+	"ExperimentSettings": {
+		"gamemode": true
+	},
 	"hyperparameters": {
 		"version": 2,
 		"autonomous": true,

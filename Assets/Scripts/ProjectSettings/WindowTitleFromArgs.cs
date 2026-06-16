@@ -40,7 +40,7 @@ public class WindowTitleFromArgs : MonoBehaviour
 
     string GetArg(string key)
     {
-        var args = Environment.GetCommandLineArgs();
+        var args = System.Environment.GetCommandLineArgs();
         foreach (var a in args)
             if (a.StartsWith(key + "=", StringComparison.OrdinalIgnoreCase))
                 return a.Substring(key.Length + 1);

@@ -30,7 +30,7 @@ public class DrivingAgentHumanCognitionSummerSchool : DrivingAgentHumanCognition
         sensor.AddObservation(1 - BelievableObject.Entropy01);
         sensor.AddObservation(IsVisible);
 
-        AddTraficToBeliefState(sensor);
+        AddTrafficToBeliefState(sensor);
 
         //Debug.Log($"Reward: {GetReward()}\t Position: {(int)GetProjectedCarPositionIn(_projectionTravelTime).x}\t Observed Target Lane: {GameManager.CurrentObservedTargetLane}\t Observed Target Position: {GameManager.CurrentObservedTargetPosition.x}\t Observed Target Speed: {(int)GameManager.CurrentObservedTargetSpeed}\t Speed: {(int)CarSpeed}\t Distance Overhead Sign:{GameManager.CurrentObservedDistanceToOverheadSign}\t Distance Speed Sign:{GameManager.CurrentObservedDistanceToSpeedSign}");
     }
@@ -111,7 +111,7 @@ public class DrivingAgentHumanCognitionSummerSchool : DrivingAgentHumanCognition
         }
     }
 
-    private void AddTraficToBeliefState(VectorSensor sensor)
+    private void AddTrafficToBeliefState(VectorSensor sensor)
     {
         List<Vector2> distances = GetDistanceVectors();
 

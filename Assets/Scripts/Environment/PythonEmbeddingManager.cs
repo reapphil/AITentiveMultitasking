@@ -119,10 +119,10 @@ public class PythonEmbeddingManager : MonoBehaviour
         string sitePackages = Path.Combine(lib, "site-packages");
         string dllDir = Path.Combine(unpackPath, "Library", "bin");
 
-        Environment.SetEnvironmentVariable("PYTHONHOME", unpackPath);
-        Environment.SetEnvironmentVariable("PYTHONNET_PYDLL", dll);
-        Environment.SetEnvironmentVariable("PYTHONPATH", $"{lib};{sitePackages}");
-
+        System.Environment.SetEnvironmentVariable("PYTHONHOME", unpackPath);
+        System.Environment.SetEnvironmentVariable("PYTHONNET_PYDLL", dll);
+        System.Environment.SetEnvironmentVariable("PYTHONPATH", $"{lib};{sitePackages}");
+        
         SetDllDirectory(dllDir);
 
         PythonEngine.Initialize();

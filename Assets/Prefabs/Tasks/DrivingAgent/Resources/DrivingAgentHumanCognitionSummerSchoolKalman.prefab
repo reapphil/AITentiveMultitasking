@@ -1,0 +1,181 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1001 &7280048726803454457
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 0}
+    m_Modifications:
+    - target: {fileID: 184752765649167829, guid: e7ee67ff6dcf49d49ae180cf6950ae95,
+        type: 3}
+      propertyPath: <drivingAgentHumanCognition>k__BackingField
+      value: 
+      objectReference: {fileID: 8651801185656671411}
+    - target: {fileID: 5911607879392815933, guid: e7ee67ff6dcf49d49ae180cf6950ae95,
+        type: 3}
+      propertyPath: m_Name
+      value: DrivingAgentHumanCognitionSummerSchoolKalman
+      objectReference: {fileID: 0}
+    - target: {fileID: 5917288069476591715, guid: e7ee67ff6dcf49d49ae180cf6950ae95,
+        type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5917288069476591715, guid: e7ee67ff6dcf49d49ae180cf6950ae95,
+        type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5917288069476591715, guid: e7ee67ff6dcf49d49ae180cf6950ae95,
+        type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5917288069476591715, guid: e7ee67ff6dcf49d49ae180cf6950ae95,
+        type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 5917288069476591715, guid: e7ee67ff6dcf49d49ae180cf6950ae95,
+        type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5917288069476591715, guid: e7ee67ff6dcf49d49ae180cf6950ae95,
+        type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5917288069476591715, guid: e7ee67ff6dcf49d49ae180cf6950ae95,
+        type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5917288069476591715, guid: e7ee67ff6dcf49d49ae180cf6950ae95,
+        type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5917288069476591715, guid: e7ee67ff6dcf49d49ae180cf6950ae95,
+        type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5917288069476591715, guid: e7ee67ff6dcf49d49ae180cf6950ae95,
+        type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    m_RemovedComponents:
+    - {fileID: 7507437419232173507, guid: e7ee67ff6dcf49d49ae180cf6950ae95, type: 3}
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents:
+    - targetCorrespondingSourceObject: {fileID: 8036920912857021949, guid: e7ee67ff6dcf49d49ae180cf6950ae95,
+        type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 8651801185656671411}
+  m_SourcePrefab: {fileID: 100100000, guid: e7ee67ff6dcf49d49ae180cf6950ae95, type: 3}
+--- !u!1 &760841446791554052 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 8036920912857021949, guid: e7ee67ff6dcf49d49ae180cf6950ae95,
+    type: 3}
+  m_PrefabInstance: {fileID: 7280048726803454457}
+  m_PrefabAsset: {fileID: 0}
+--- !u!114 &8651801185656671411
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 760841446791554052}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9318179d1ddc4ac5b4f0e7f193007f21, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Environment::DrivingAgentHumanCognitionSummerSchoolKalman
+  agentParameters:
+    maxStep: 0
+  hasUpgradedFromAgentParameters: 1
+  MaxStep: 0
+  <IsTerminatingTask>k__BackingField: 0
+  <IsAutonomous>k__BackingField: 1
+  <DecisionPeriod>k__BackingField: 4
+  <UseVisionAgent>k__BackingField: 0
+  <FocusStateSpace>k__BackingField:
+    <VisualElements>k__BackingField: []
+    <Camera>k__BackingField: {fileID: 0}
+    <Canvas>k__BackingField: {fileID: 0}
+  <MaxCarSpeed>k__BackingField: 150
+  <ShowProjectedCarPositionOnX>k__BackingField: 0
+  <CarController>k__BackingField: {fileID: 3962283211481898802}
+  <GameManager>k__BackingField: {fileID: 3621454407549056283}
+  <RoadManager>k__BackingField: {fileID: 7125366350182252997}
+  <Shader>k__BackingField: {fileID: 4800000, guid: 17719a35aca810c4dbfefc3c1d788e72,
+    type: 3}
+  <BelievableObjectConfig>k__BackingField:
+    <UpdatePeriod>k__BackingField: 0
+    <NumberOfSamples>k__BackingField: 0
+    <Sigma>k__BackingField: 0
+    <SigmaMean>k__BackingField: 0
+    <ObservationProbability>k__BackingField: 0
+    <NumberOfBins>k__BackingField: 0
+    <UseSampleVelocity>k__BackingField: 0
+    <UseEstimatedVelocity>k__BackingField: 0
+    RangeMax: 0
+    RangeMin: 0
+  <FullVision>k__BackingField: 0
+  <ShowBeliefState>k__BackingField: 0
+  <LogRewardDetails>k__BackingField: 0
+  <SpeedText>k__BackingField: {fileID: 9053219075335504655}
+  GhostMaterial: {fileID: 2100000, guid: 2354733c3e7525d4abd634ef953b98c0, type: 2}
+--- !u!114 &3621454407549056283 stripped
+MonoBehaviour:
+  m_CorrespondingSourceObject: {fileID: 6288731686282489058, guid: e7ee67ff6dcf49d49ae180cf6950ae95,
+    type: 3}
+  m_PrefabInstance: {fileID: 7280048726803454457}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 243cdb7756bdbd246896991d4e72d8c8, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+--- !u!114 &3962283211481898802 stripped
+MonoBehaviour:
+  m_CorrespondingSourceObject: {fileID: 6051490072203151051, guid: e7ee67ff6dcf49d49ae180cf6950ae95,
+    type: 3}
+  m_PrefabInstance: {fileID: 7280048726803454457}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 760841446791554052}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c25271813931d814680ab7c84ef90710, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+--- !u!114 &7125366350182252997 stripped
+MonoBehaviour:
+  m_CorrespondingSourceObject: {fileID: 569018499301972028, guid: e7ee67ff6dcf49d49ae180cf6950ae95,
+    type: 3}
+  m_PrefabInstance: {fileID: 7280048726803454457}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ee22fe6f0a17a114286829c7612c2bff, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+--- !u!114 &9053219075335504655 stripped
+MonoBehaviour:
+  m_CorrespondingSourceObject: {fileID: 1775706290648931062, guid: e7ee67ff6dcf49d49ae180cf6950ae95,
+    type: 3}
+  m_PrefabInstance: {fileID: 7280048726803454457}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5f7201a12d95ffc409449d95f23cf332, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 

@@ -7,7 +7,7 @@ public class VisibilityMenuButton : MonoBehaviour
     public bool UseVisibilityButton { get; set; } = false;
 
     [field: SerializeField]
-    public DrivingAgentHumanCognitionBase<float> drivingAgentHumanCognition { get; set; }
+    public DrivingAgentHumanCognitionBase drivingAgentHumanCognition { get; set; }
 
     [field: SerializeField]
     public BeliefUpdater BeliefUpdater { get; set; }

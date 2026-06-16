@@ -10,8 +10,13 @@ using Unity.MLAgents.Sensors;
 using UnityEngine;
 using UnityEngine.UI;
 
+public abstract class DrivingAgentHumanCognitionBase : DrivingAgent, ICRTask
+{
+    public abstract bool IsVisible { get; set; }
+}
 
-public abstract class DrivingAgentHumanCognitionBase<TBeliefState> : DrivingAgent, ICRTask
+
+public abstract class DrivingAgentHumanCognitionBase<TBeliefState> : DrivingAgentHumanCognitionBase
 {
     [field: SerializeField, ProjectAssign]
     public BelievableObjectConfig BelievableObjectConfig { get; set; }
@@ -54,7 +59,7 @@ public abstract class DrivingAgentHumanCognitionBase<TBeliefState> : DrivingAgen
 
     private bool? _isVisible = null;
 
-    public virtual bool IsVisible
+    public override bool IsVisible
     {
         get
         {

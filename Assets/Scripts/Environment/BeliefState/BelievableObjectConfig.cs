@@ -6,12 +6,13 @@ using UnityEngine;
 [Serializable, JsonObject]
 public class BelievableObjectConfig
 {
-    public BelievableObjectConfig(float updatePeriod, int numberOfSamples, double sigma, double sigmaMean, bool useEstimatedVelocity, bool useSampleVelocity, double observationProbability, float rangeMin, float rangeMax, int numberOfBins = 0)
+    public BelievableObjectConfig(float updatePeriod, int numberOfSamples, double sigma, double sigmaMean, double sigmaMeanDecayFactor, bool useEstimatedVelocity, bool useSampleVelocity, double observationProbability, float rangeMin, float rangeMax, int numberOfBins = 0)
     {
         UpdatePeriod = updatePeriod;
         NumberOfSamples = numberOfSamples;
         Sigma = sigma;
         SigmaMean = sigmaMean;
+        SigmaMeanDecayFactor = sigmaMeanDecayFactor;
         UseEstimatedVelocity = useEstimatedVelocity;
         UseSampleVelocity = useSampleVelocity;
         ObservationProbability = observationProbability;
@@ -26,11 +27,18 @@ public class BelievableObjectConfig
     [field: SerializeField, Tooltip("Defines how much samples should be taken to calculate the probability distributions."), ProjectAssign]
     public int NumberOfSamples { get; set; } = 100;
 
-    [field: SerializeField, Tooltip("Sigma value used for the calculation of the normal distribution of the location probabilities."), ProjectAssign]
+    [field: SerializeField, Tooltip("Standard deviation of the Gaussian distribution used to compute location probabilities."), ProjectAssign]
     public double Sigma { get; set; } = 0.1;
 
-    [field: SerializeField, Tooltip("Sigma value used for the calculation of the mean value which is used to calculate the normal distribution of the location probabilities."), ProjectAssign, Hidden(FieldName = "UseSampleVelocity")]
+    [field: SerializeField,
+     Tooltip("Initial standard deviation used when sampling the mean (expected position) of the Gaussian distribution. Higher values increase the " +
+        "difference between the true position and the estimated belief state."), ProjectAssign, Hidden(FieldName = "UseSampleVelocity")]
     public double SigmaMean { get; set; } = 0.01;
+
+    [field: SerializeField,
+     Tooltip("Decay factor applied to SigmaMean each step while the environment is not observed. Must be in the range (0, 1]. Smaller values cause " +
+        "SigmaMean to decrease more quickly, so the additional position uncertainty fades out sooner."), ProjectAssign, Hidden(FieldName = "UseSampleVelocity")]
+    public double SigmaMeanDecayFactor { get; set; } = 0.9;
 
     [field: SerializeField, Tooltip("Describes O(s,a,o) of the formula b`(s_) = O(s_,a,o) SUM(s_e_S){ T(s,a,s_)*b(s)}."), ProjectAssign]
     public double ObservationProbability { get; set; } = 0.9;

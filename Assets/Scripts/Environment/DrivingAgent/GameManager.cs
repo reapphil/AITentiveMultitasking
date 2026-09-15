@@ -33,50 +33,11 @@ public class GameManager : MonoBehaviour {
 
     public float CarSpeed { get; set; }
 
-    [field: SerializeField, Header("Goal")]
-    public float ScenarioDistance { get; set; } = 5000;
-
     [field: SerializeField]
     public GameObject FinishPrefab { get; set; }
 
     [field: SerializeField]
     public GameObject WrongDirectionPrefab { get; set; }
-
-    [field: SerializeField, Header("Speed Sign Settings"), Tooltip("Min Speed on Sign")]
-    public int MinSpeed { get; set; } = 100;
-    
-    [field: SerializeField, Tooltip("Max Speed on Sign")]
-    public int MaxSpeed { get; set; } = 150;
-    
-    [field: SerializeField, Tooltip("Step size on sign")]
-    public int Step { get; set; } = 10;
-
-    [field: SerializeField, Tooltip("Stets a seed for the random generator to produce run independent deterministic Scenario generation.")]
-    public bool IsDeterministicScenario { get; set; } = false;
-
-    [field: SerializeField, Header("Overhead Sign Settings")]
-    public int SignEveryXRoad { get; set; } = 1;
-
-    [field: SerializeField, Header("Self driving Cars")]
-    public bool SpawnCars { get; set; } = true;
-
-    [field: SerializeField]
-    public float TimeBetweenSpawns { get; set; } = 5f;
-
-    [field: SerializeField]
-    public float MaxCars { get; set; } = 10;
-    
-    [field: SerializeField, Tooltip("Speed in correlation to the current target speed of the player")]
-    public float FasterCarsSpeed { get; set; } = 10f;
-    
-    [field: SerializeField, Tooltip("Speed in correlation to the current target speed of the player")]
-    public float SlowerCarsSpeed { get; set; } = -10f;
-
-    [field: SerializeField, ProjectAssign, Header("Performance Log Settings")]
-    public bool WritePerformanceLog { get; set; } = false;
-
-    [field: SerializeField]
-    public PerformanceLogWriter PerfLogWriter { get; set; } = new();
     
     [field: SerializeField, Header("Logitech G29 Steering Wheel Settings")]
     public float SteeringSensitivity { get; set; } = 0.5f;
@@ -158,13 +119,15 @@ public class GameManager : MonoBehaviour {
     public void StartSimulation() 
     {
         _gameContext = new GameContext(
-            maxSpeed: MaxSpeed,
-            minSpeed: MinSpeed,
-            step: Step,
-            signEveryXRoad: SignEveryXRoad
+            maxSpeed: ActiveScenarioSettings.MaxSpeed,
+            minSpeed: ActiveScenarioSettings.MinSpeed,
+            step: ActiveScenarioSettings.Step,
+            signEveryXRoad: ActiveScenarioSettings.SignEveryXRoad,
+            speeds: ActiveScenarioSettings.Speeds,
+            targetLanes: ActiveScenarioSettings.TargetLanes,
+            isRandomScenario: ActiveScenarioSettings.IsRandomScenario
         );
 
-        PerfLogWriter.Init("PerformanceLog_" + this.GetHashCode() + DateTime.Now.ToString("yyyy-MM-dd_HH.mm.ss") + (ActiveScenarioSettings ? "_" + ActiveScenarioSettings.name : "") + ".txt", this);
         CarController = Player.GetComponent<RCC_CarControllerV3>();
 
         if (_trafficSpawnCoroutine != null) {
@@ -184,8 +147,6 @@ public class GameManager : MonoBehaviour {
         {
             Random.InitState(42);
         }
-
-        PerfLogWriter.Init("PerformanceLog_" + this.GetHashCode() + DateTime.Now.ToString("yyyy-MM-dd_HH.mm.ss") + (ActiveScenarioSettings ? "_" + ActiveScenarioSettings.name : "") + ".txt", this);
 
         if (_trafficSpawnCoroutine != null) {
             StopCoroutine(_trafficSpawnCoroutine);
@@ -244,13 +205,6 @@ public class GameManager : MonoBehaviour {
 
     public void SetCurrentTargetLane(Lane lane)
     {
-        if (LaneChangeInProgress)
-        {
-            PerfLogWriter.WriteInfoLine(InfoLineType.LaneChangeFailed, (float)TargetLaneOfLaneChange);
-        }
-
-        PerfLogWriter.WriteInfoLine(InfoLineType.LaneChangeStart, (float)lane);
-        PerfLogWriter.WriteInfoLine(InfoLineType.OptimalLaneChangeStart, (float)lane);
         LaneChangeInProgress = true;
         TargetLaneOfLaneChange = lane;
         UpdateNextTargetLaneState();
@@ -324,14 +278,12 @@ public class GameManager : MonoBehaviour {
     {
         CurrentTargetSpeed = signSpeed;
 
-        PerfLogWriter.WriteInfoLine(InfoLineType.TargetSpeedChange, signSpeed);
-
         foreach (SelfDrivingCar fasterCar in _fasterCars) {
-            fasterCar.MaximumSpeed = CurrentTargetSpeed + FasterCarsSpeed;
+            fasterCar.MaximumSpeed = CurrentTargetSpeed + ActiveScenarioSettings.FasterCarsSpeed;
         }
 
         foreach (SelfDrivingCar slowerCar in _slowerCars) {
-            slowerCar.MaximumSpeed = CurrentTargetSpeed + SlowerCarsSpeed;
+            slowerCar.MaximumSpeed = CurrentTargetSpeed + ActiveScenarioSettings.SlowerCarsSpeed;
         }
     }
 
@@ -344,13 +296,13 @@ public class GameManager : MonoBehaviour {
         }
     }
 
-    public void UpdateCurrentObservedTargetSpeed(GameObject agent, List<GameObject> observedObjects)
+    public bool UpdateCurrentObservedTargetSpeed(GameObject agent, List<GameObject> observedObjects)
     {
         List<TextMeshPro> speedSignTexts = RoadManager.GetNextTargetSpeedTextMeshProOnRoad(_currentRoadSegment.gameObject, agent);
 
         if (speedSignTexts.IsNullOrEmpty())
         {
-            return;
+            return false;
         }
 
         List<GameObject> speedSignTextGameObject = speedSignTexts.Select(s => s.gameObject).ToList();
@@ -358,7 +310,10 @@ public class GameManager : MonoBehaviour {
         if (speedSignTextGameObject.Any(gameObject => observedObjects.Contains(gameObject)))
         {
             UpdateCurrentObservedTargetSpeed(agent);
+            return true;
         }
+
+        return false;
     }
 
     public void UpdateCurrentObservedTargetPosition(GameObject agent)
@@ -370,13 +325,13 @@ public class GameManager : MonoBehaviour {
         }
     }
 
-    public void UpdateCurrentObservedTargetPosition(GameObject agent, List<GameObject> observedObjects)
+    public bool UpdateCurrentObservedTargetPosition(GameObject agent, List<GameObject> observedObjects)
     {
         MonoBehaviour overheadSign = RoadManager.GetNextTargetOverheadSignSingleOnRoad(_currentRoadSegment.gameObject, agent);
 
         if (!overheadSign)
         {
-            return;
+            return false;
         }
 
         GameObject overheadSignGameObject = overheadSign.gameObject;
@@ -384,7 +339,10 @@ public class GameManager : MonoBehaviour {
         if (observedObjects.Contains(overheadSignGameObject))
         {
             UpdateCurrentObservedTargetPosition(agent);
+            return true;
         }
+
+        return false;
     }
 
     public void UpdateCurrentObservedDistanceToOverheadSign(GameObject agent)
@@ -457,23 +415,6 @@ public class GameManager : MonoBehaviour {
         return RoadManager.GetDistanceToNextObject<T>(_currentRoadSegment.gameObject, agent);
     }
 
-    public void LoadScenarioSettings() 
-    {
-        ScenarioDistance = ActiveScenarioSettings.ScenarioDistance;
-        MinSpeed = ActiveScenarioSettings.MinSpeed;
-        MaxSpeed = ActiveScenarioSettings.MaxSpeed;
-        Step = ActiveScenarioSettings.Step;
-        SignEveryXRoad = ActiveScenarioSettings.SignEveryXRoad;
-        SpawnCars = ActiveScenarioSettings.SpawnCars;
-        TimeBetweenSpawns = ActiveScenarioSettings.TimeBetweenSpawns;
-        MaxCars = ActiveScenarioSettings.MaxCars;
-        FasterCarsSpeed = ActiveScenarioSettings.FasterCarsSpeed;
-        SlowerCarsSpeed = ActiveScenarioSettings.SlowerCarsSpeed;
-        //WritePerformanceLog = ActiveScenarioSettings.WritePerformanceLog;
-        IsDeterministicScenario = ActiveScenarioSettings.IsDeterministicScenario;
-    }
-
-
     private void Awake()
     {
         _spawnContainer = gameObject.GetSpawnContainer().transform;
@@ -484,7 +425,6 @@ public class GameManager : MonoBehaviour {
             {
                 ActiveScenarioSettings = Scenarios[0];
             }
-            LoadScenarioSettings();
         }
     }
 
@@ -494,12 +434,7 @@ public class GameManager : MonoBehaviour {
         {
             CarSpeed = CarController.speed;
 
-            if (WritePerformanceLog) 
-            {
-                LogDistance();
-            }
-
-            if (ScenarioDistance < CarController.transform.position.z)
+            if (ActiveScenarioSettings.ScenarioDistance < CarController.transform.position.z)
             {
                 //RestartSimulation();
                 OnFinishReachedAction?.Invoke(this, false);
@@ -519,7 +454,6 @@ public class GameManager : MonoBehaviour {
             if (LaneChangeInProgress && Mathf.Abs(CarController.transform.position.x - DrivingUtil.GetXLocationForLane(TargetLaneOfLaneChange, gameObject)) <= 1)
             {
                 LaneChangeInProgress = false;
-                PerfLogWriter.WriteInfoLine(InfoLineType.LaneChangeEnd, (float)TargetLaneOfLaneChange);
             }
         }
     }
@@ -559,12 +493,12 @@ public class GameManager : MonoBehaviour {
     {
         if (_finish != null)
         {
-            _finish.transform.position = new Vector3(_spawnContainer.position.x, _spawnContainer.position.y, _spawnContainer.position.z + ScenarioDistance);
+            _finish.transform.position = new Vector3(_spawnContainer.position.x, _spawnContainer.position.y, _spawnContainer.position.z + ActiveScenarioSettings.ScenarioDistance);
             _wrongDirection.transform.position = new Vector3(_spawnContainer.position.x, _spawnContainer.position.y, _spawnContainer.position.z - 5);
         }
         else
         {
-            _finish = Instantiate(FinishPrefab, new Vector3(_spawnContainer.position.x, _spawnContainer.position.y, _spawnContainer.position.z + ScenarioDistance), Quaternion.identity, _spawnContainer);
+            _finish = Instantiate(FinishPrefab, new Vector3(_spawnContainer.position.x, _spawnContainer.position.y, _spawnContainer.position.z + ActiveScenarioSettings.ScenarioDistance), Quaternion.identity, _spawnContainer);
             _wrongDirection = Instantiate(WrongDirectionPrefab, new Vector3(_spawnContainer.position.x, _spawnContainer.position.y, _spawnContainer.position.z - 5), Quaternion.identity, _spawnContainer);
         }
     }
@@ -574,12 +508,12 @@ public class GameManager : MonoBehaviour {
         bool skippWait = false;
         WaitForSeconds waitAfterFailedSpawn = new WaitForSeconds(1f);
 
-        while (SpawnCars)
+        while (ActiveScenarioSettings.SpawnCars)
         {
             if (!skippWait)
-                yield return new WaitForSeconds(TimeBetweenSpawns);
+                yield return new WaitForSeconds(ActiveScenarioSettings.TimeBetweenSpawns);
 
-            if (MaxCars > _fasterCars.Count + _slowerCars.Count)
+            if (ActiveScenarioSettings.MaxCars > _fasterCars.Count + _slowerCars.Count)
             {
                 int decider = Random.Range(0, 2);
                 Lane deciderLane = EnumHelper.GetRandomEnumValue<Lane>();
@@ -687,26 +621,5 @@ public class GameManager : MonoBehaviour {
         LogitechGSDK.LogiPlaySpringForce(0, OffsetPercentage, SaturationPercentage, Coefficient);
         // LogitechGSDK.LogiPlayConstantForce(0, 50);
         // LogitechGSDK.LogiPlayDamperForce(0, 100);
-    }
-
-    private void LogDistance()
-    {
-        float distanceToCurrentLane = -1;
-
-        if (CarController.transform.position.z >= (_currentRoadSegment.transform.position.z - 5))
-        {
-            distanceToCurrentLane = _currentRoadSegment.DistancePointToLineSegment(CarController.transform.position);
-        }
-        else
-        {
-            if (_previousRoadSegment)
-            {
-                distanceToCurrentLane =
-                    _previousRoadSegment.DistancePointToLineSegment(CarController.transform.position);
-            }
-        }
-
-        PerfLogWriter.WriteValueLine(CarController.transform.position.z, distanceToCurrentLane, CarSpeed,
-            CarController.steerAngle * CarController.steerInput);
     }
 }

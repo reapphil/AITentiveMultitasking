@@ -136,6 +136,7 @@ public class VisualTaskQueue : MonoBehaviour
                 _taskQueueScenario = Instantiate(TaskQueueScenario);
             }
 
+            _taskSpawnTimer = 0;
             _taskScheduleIndex = 0;
             TimeSinceLastSwitch = 0;
             InitIdleTaskQueue();

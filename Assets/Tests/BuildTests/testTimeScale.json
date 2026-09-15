@@ -39,18 +39,25 @@
 	},
 	"drivingAgentHumanCognition": {
 		"isAutonomous": true,
+		"BelievableObjectConfig": {
+			"updatePeriod": 0.2,
+			"numberOfSamples": 10,
+			"sigma": 0.2,
+			"sigmaMean": 0.2,
+			"sigmaMeanDecayFactor": 0.9,
+			"observationProbability": 0.9,
+			"numberOfBins": 40,
+			"rangeMax": 6.5,
+			"rangeMin": -6.5,
+			"UseSampleVelocity": false,
+			"UseEstimatedVelocity": false
+		},
 		"maxCarSpeed": 150,
 		"decisionPeriod": 4,
-		"updatePeriod": 0.2,
-		"numberOfSamples": 10,
-		"sigma": 0.2,
-		"observationProbability": 0.9,
-		"numberOfBins": 40,
 		"useFocusAgent": true,
 		"fullVision": false,
 		"showBeliefState": false,
-		"isTerminatingTask": true,
-		"useSampleVelocity": false
+		"isTerminatingTask": true
 	},
 	"supervisorAgent": {
 		"rewardFunction": "r_0"

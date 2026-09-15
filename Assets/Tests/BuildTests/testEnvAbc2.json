@@ -9,8 +9,7 @@
 		"focusAgentModelName": "BuildTest\\Focus2.asset",
 		"measurePerformance": false,
 		"numberOfPlatforms": 2,
-		"visualTaskQueueChoice": "None",
-		"visionAgentChoice": "FocusAgent"
+		"visualTaskQueueChoice": "None"
 	},
 	"supervisorAgent": {
 		"rewardFunction": "r_0+r_1"
@@ -32,8 +31,10 @@
 		"ballStartingRadius": 0.1,
 		"resetSpeed": 7.5
 	},
+	"performanceMeasurementSettings": {
+		"measurePerformance": false
+	},
 	"behavioralDataCollectionSettings": {
-		"measurePerformance": false,
 		"collectDataForComparison": false,
 		"numberOfAreaBins_BehavioralData": 196,
 		"numberOfBallVelocityBinsPerAxis_BehavioralData": 5,

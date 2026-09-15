@@ -4,11 +4,8 @@ using UnityEngine;
 using UnityEngine.XR;
 
 
-public class RelativeBelievableObject2DSparse : BelievableObject<Vector2>, IBinState
+public class RelativeBelievableObject2DSparse : BelievableObject<Vector2>
 {
-    public double[] ProbabilityDistribution { get => _beliefStateXAxis.ProbabilityDistribution.Concat(_beliefStateZAxis.ProbabilityDistribution).ToArray(); }
-
-
     private BeliefState1D _beliefStateXAxis;
 
     private BeliefState1D _beliefStateZAxis;
@@ -34,6 +31,12 @@ public class RelativeBelievableObject2DSparse : BelievableObject<Vector2>, IBinS
         _lastObservedCarPosition = transform.localPosition;
     }
 
+    public override void ResetBeliefState()
+    {
+        _beliefStateXAxis.ResetProbabilityDistribution(0);
+        _beliefStateZAxis.ResetProbabilityDistribution(0);
+    }
+
     //Updates the s_carLocationProbabilities based on the following formula: b`(s_) = O(s,a,o) SUM(s_e_S){ T(s,a,s_)*b(s)}
     public override void UpdateBeliefState(float updateTime)
     {
@@ -53,7 +56,7 @@ public class RelativeBelievableObject2DSparse : BelievableObject<Vector2>, IBinS
             _lastObservedCarPosition.x = _lastObservedCarPosition.x + currentVelocityX;
             _lastObservedCarPosition.z = _lastObservedCarPosition.z + currentVelocityZ;
 
-            _currentSigmaMean = _currentSigmaMean / 2;
+            _currentSigmaMean = _currentSigmaMean * BelievableObjectConfig.SigmaMeanDecayFactor;
 
             //adding inaccuracy every step the focus is not on the task
             NormalDistribution normalDistributionMeanX = new NormalDistribution(currentVelocityX, _currentSigmaMean);

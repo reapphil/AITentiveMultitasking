@@ -11,10 +11,10 @@ using UnityEngine.InputSystem;
 using static UnityEngine.InputSystem.OnScreen.OnScreenStick;
 
 
-public abstract class Task : Agent, ITask
-{        
+public abstract class Task : ConfiguredAgent, ITask
+{
     [field: SerializeField, Tooltip("Determines if the supervisor should end its episode if the episode of the task ends"), ProjectAssign(Header = "General Task Settings")]
-    public bool IsTerminatingTask { get; set; }
+    public bool IsTerminatingTask { get; set; } = true;
 
     [field: SerializeField, Tooltip("If autonomous is True than there is no supervised control."), ProjectAssign]
     public bool IsAutonomous { get; set; }
@@ -23,13 +23,13 @@ public abstract class Task : Agent, ITask
     " a decision every 5 Academy steps."), ProjectAssign]
     public virtual int DecisionPeriod { get; set; } = 4;
 
-    [field: SerializeField, Tooltip("If active the observations of the agents are provided by the vision- instead of the supervisor agent."), ProjectAssign(Header = "Vision Agent Settings")]
-    public bool UseVisionAgent { get; set; }
+    [field: SerializeField, Tooltip("If active the observations of the agents are provided by the vision- instead of the supervisor agent."), ProjectAssign(Header = "Vision Agent Settings", ShowForType = typeof(ICRTask))]
+    public bool UseVisionAgent { get; set; } = false;
 
-    [field: SerializeField, Tooltip("Specifies the elements of a task that the focus agent can concentrate on.")]
-    public VisualStateSpace FocusStateSpace { get; set; }
+    [field: SerializeReference, SubclassSelector, Tooltip("Specifies the elements of a task that the focus agent can concentrate on.")]
+    public IVisualStateSpace FocusStateSpace { get; set; }
 
-    public event Action<ITask, int>? OnTermination;
+    public event Action<ITask>? OnTermination;
 
 
     public virtual bool IsIdle 
@@ -144,11 +144,11 @@ public abstract class Task : Agent, ITask
         PriorityLastEpisode = Priority;
         StateInformationOnEndEpisode = StateInformation;
 
-        OnTermination?.Invoke(this, CompletedEpisodes);
-
         OnEndEpisode?.Invoke(this);
         base.EndEpisode();
         EnvironmentNotes = new();
+
+        OnTermination?.Invoke(this);
     }
 
     public (float, int) PollRewardOfLastEpisode()

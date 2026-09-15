@@ -10,6 +10,9 @@ public class AbsoluteBelievableObject1D : BelievableObject<float>, IBinState
 
     public double[] ProbabilityDistribution { get => BeliefState.ProbabilityDistribution; }
 
+    public int BeliefBin => BeliefState.GetBeliefBin();
+
+    public int TrueBin => BeliefState.GetBin(transform.localPosition.x);
 
     private double _currentSigmaMean = 0;
 
@@ -18,9 +21,14 @@ public class AbsoluteBelievableObject1D : BelievableObject<float>, IBinState
 
     public override void InitBeliefState(System.Random rand, BelievableObjectConfig believableObjectConfig)
     {
-        BeliefState = new(0, believableObjectConfig.NumberOfBins, believableObjectConfig.ObservationProbability, believableObjectConfig.RangeMin, believableObjectConfig.RangeMax, rand);
+        BeliefState = new(transform.localPosition.x, believableObjectConfig.NumberOfBins, believableObjectConfig.ObservationProbability, believableObjectConfig.RangeMin, believableObjectConfig.RangeMax, rand);
         _rand = rand;
         BelievableObjectConfig = believableObjectConfig;
+    }
+
+    public override void ResetBeliefState()
+    {
+        BeliefState.ResetProbabilityDistribution(transform.localPosition.x);
     }
 
     //Updates the s_carLocationProbabilities based on the following formula: b`(s_) = O(s,a,o) SUM(s_e_S){ T(s,a,s_)*b(s)}
@@ -29,24 +37,24 @@ public class AbsoluteBelievableObject1D : BelievableObject<float>, IBinState
         //_estimatedVelocity is only updated based on the true velocity if the current instance is active
         if (IsVisible)
         {
-            EstimatedVelocity = GetComponent<Rigidbody>().linearVelocity.x * updateTime;
+            EstimatedVelocity = GetComponent<Rigidbody>().linearVelocity * updateTime;
             _currentSigmaMean = BelievableObjectConfig.SigmaMean;
         }
         else
         {
-            float currentVelocityX = !BelievableObjectConfig.UseEstimatedVelocity ? GetComponent<Rigidbody>().linearVelocity.x * updateTime : EstimatedVelocity;
+            float currentVelocityX = !BelievableObjectConfig.UseEstimatedVelocity ? GetComponent<Rigidbody>().linearVelocity.x * updateTime : EstimatedVelocity.x;
 
-            _currentSigmaMean = _currentSigmaMean / 2;
+            _currentSigmaMean = _currentSigmaMean * BelievableObjectConfig.SigmaMeanDecayFactor;
 
             //adding inaccuracy every step the focus is not on the task
             NormalDistribution normalDistributionMeanX = new NormalDistribution(currentVelocityX, _currentSigmaMean);
 
             float meanX = (float)normalDistributionMeanX.Sample(_rand);
 
-            EstimatedVelocity = meanX;
+            EstimatedVelocity = new(meanX, EstimatedVelocity.y, EstimatedVelocity.z);
         }
 
-        float meanVelocity = BelievableObjectConfig.UseSampleVelocity ? EstimatedVelocity : GetComponent<Rigidbody>().linearVelocity.x * updateTime;
+        float meanVelocity = BelievableObjectConfig.UseSampleVelocity ? EstimatedVelocity.x : GetComponent<Rigidbody>().linearVelocity.x * updateTime;
 
         try
         {
@@ -65,17 +73,11 @@ public class AbsoluteBelievableObject1D : BelievableObject<float>, IBinState
 
     public override double GetProbabilityForTrueState()
     {
-        return BeliefState.GetProbability(GetBinTruePosition());
+        return BeliefState.GetProbability(TrueBin);
     }
 
     public override bool IsBeliefStateEqualToTrueState()
     {
-        return BeliefState.GetBeliefBin() == GetBinTruePosition();
-    }
-
-
-    private int GetBinTruePosition()
-    {
-        return BeliefState.GetBin(transform.localPosition.x);
+        return BeliefBin == TrueBin;
     }
 }

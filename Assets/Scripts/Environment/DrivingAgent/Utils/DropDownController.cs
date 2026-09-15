@@ -50,7 +50,6 @@ public class DropDownController : MonoBehaviour {
         dropDownField.SetActive(false);
         GameManager.ActiveScenarioSettings = settings;
         buttonText.text = GameManager.ActiveScenarioSettings.name;
-        GameManager.LoadScenarioSettings();
         GameManager.RestartSimulation();
     }
 }

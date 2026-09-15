@@ -58,7 +58,7 @@ public class BehaviorMeasurementTest
         _ballAgentsMock[0].GetScale().Returns(10);
         _ballAgentsMock[1].GetScale().Returns(10);
 
-        _supervisorSettings = new SupervisorSettings(false, false, 0, 0, 0, 0, 0);
+        _supervisorSettings = new SupervisorSettings(false, false, 0, 0, 0, 0, 0, "SupervisorAgent");
         _hyperparameters = new Hyperparameters()
         {
             tasks = new string[] { "Ball3DAgentHumanCognition", "Ball3DAgentHumanCognition" },
@@ -229,7 +229,7 @@ public class BehaviorMeasurementTest
         float decisionRequestIntervalRangeInSeconds = 1f;
         supervisorAgentMock.DecisionRequestIntervalInSeconds.Returns(decisionRequestIntervalInSeconds);
         supervisorAgentMock.DecisionRequestIntervalRangeInSeconds.Returns(decisionRequestIntervalRangeInSeconds);
-        _supervisorSettings = new SupervisorSettings(false, false, decisionRequestIntervalInSeconds, decisionRequestIntervalRangeInSeconds, 0, 0, 0);
+        _supervisorSettings = new SupervisorSettings(false, false, decisionRequestIntervalInSeconds, decisionRequestIntervalRangeInSeconds, 0, 0, 0, "SupervisorAgent");
 
         //must be reset otherwise the old ones (created in the SetUp function) would be used s.t. e.g. the new value for numberOfTimeBins would not
         //be considered 
@@ -465,7 +465,7 @@ public class BehaviorMeasurementTest
     [Test]
     public void BehavioralDataMeasurementTest()
     {
-        string path = Util.GetBehavioralDataPath(_fileNameForBehavioralData, _supervisorSettings, _hyperparameters, "BSI", _ballStateInformation[0].BehaviorDimensions);
+        string path = Util.GetBehavioralDataPath(_fileNameForBehavioralData, _supervisorSettings, _hyperparameters, "B3ASI", _ballStateInformation[0].BehaviorDimensions);
 
         _ballAgentsMock[0].GetBallLocalPosition().Returns(new Vector3(0, 0, 0));
         _ballStateInformation[0].BallPositionX = _ballAgentsMock[0].GetBallLocalPosition().x;
@@ -539,7 +539,7 @@ public class BehaviorMeasurementTest
     [Test]
     public void BehavioralDataMeasurementHighPrecisionTest()
     {
-        string path = Util.GetBehavioralDataPath(_fileNameForBehavioralData, _supervisorSettings, _hyperparameters, "BSI", _ballStateInformation[0].BehaviorDimensions);
+        string path = Util.GetBehavioralDataPath(_fileNameForBehavioralData, _supervisorSettings, _hyperparameters, "B3ASI", _ballStateInformation[0].BehaviorDimensions);
 
         _ballAgentsMock[0].GetBallLocalPosition().Returns(new Vector3(0, 0, 0));
         _ballStateInformation[0].BallPositionX = _ballAgentsMock[0].GetBallLocalPosition().x;
@@ -630,7 +630,7 @@ public class BehaviorMeasurementTest
 
         string fileNameForBehavioralData = Path.Combine("..", "..", "Assets", "Tests", "MeasurementTests", "testUpdateExistingTemp_b.json");
 
-        string behaviorPath = Util.GetBehavioralDataPath(fileNameForBehavioralData, _supervisorSettings, _hyperparameters, "BSI", _ballStateInformation[0].BehaviorDimensions);
+        string behaviorPath = Util.GetBehavioralDataPath(fileNameForBehavioralData, _supervisorSettings, _hyperparameters, "B3ASI", _ballStateInformation[0].BehaviorDimensions);
         string reactionTimePath = Util.GetReactionTimeDataPath(fileNameForBehavioralData, _supervisorSettings, _hyperparameters, MeasurementUtil.GetMeasurementName(typeof(Ball3DAgentStateInformation), typeof(Ball3DAgentStateInformation)), _ballStateInformation[0].GetRelationalDimensions(typeof(Ball3DAgentStateInformation)));
 
         File.Delete(behaviorPath);

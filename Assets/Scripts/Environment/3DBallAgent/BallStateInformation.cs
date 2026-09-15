@@ -36,6 +36,9 @@ public class Ball3DAgentStateInformation : IStateInformation, ISettings
 
     public int version { get; set; }
 
+    public bool? loadDefaultValuesForMissingProperties { get; set; }
+
+
     [field: ProjectAssign]
     public int NumberOfDistanceBins_ballPosition { get; set; }
 

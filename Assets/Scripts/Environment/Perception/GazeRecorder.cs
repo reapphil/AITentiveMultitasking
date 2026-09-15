@@ -2,6 +2,7 @@ using Supervisor;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using Unity.MLAgents.Policies;
 using UnityEngine;
 
 public class GazeRecorder : MonoBehaviour
@@ -67,7 +68,8 @@ public class GazeRecorder : MonoBehaviour
             _supervisorAgent is Supervisor.SupervisorAgentRandom ? ((Supervisor.SupervisorAgentRandom)_supervisorAgent).DecisionRequestIntervalRangeInSeconds : 0,
             _supervisorAgent.DifficultyIncrementInterval,
             _supervisorAgent.DecisionPeriod,
-            _supervisorAgent.AdvanceNoticeInSeconds);
+            _supervisorAgent.AdvanceNoticeInSeconds,
+            _supervisorAgent.GetComponent<BehaviorParameters>().BehaviorType == BehaviorType.HeuristicOnly ? "NoSupport" : "SupervisorAgent");
 
         Hyperparameters hyperparameters = new Hyperparameters
         {

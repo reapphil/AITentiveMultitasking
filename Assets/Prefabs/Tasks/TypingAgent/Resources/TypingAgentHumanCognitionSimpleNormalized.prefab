@@ -405,41 +405,7 @@ MonoBehaviour:
   <DecisionPeriod>k__BackingField: 4
   <UseVisionAgent>k__BackingField: 0
   <FocusStateSpace>k__BackingField:
-    <VisualElements>k__BackingField:
-    - {fileID: 6591459185075646230}
-    - {fileID: 6591459185318568529}
-    - {fileID: 6591459185854898848}
-    - {fileID: 6591459186085531526}
-    - {fileID: 6591459186165849307}
-    - {fileID: 6591459185767734657}
-    - {fileID: 6591459186161473286}
-    - {fileID: 6591459186045120878}
-    - {fileID: 6591459184829080120}
-    - {fileID: 6591459185495762083}
-    - {fileID: 6591459186396263507}
-    - {fileID: 6591459186347407265}
-    - {fileID: 6591459184768319519}
-    - {fileID: 6591459186094126149}
-    - {fileID: 6591459185430717561}
-    - {fileID: 6591459185593922801}
-    - {fileID: 6591459186159326941}
-    - {fileID: 6591459184913013518}
-    - {fileID: 6591459185506277870}
-    - {fileID: 6591459185610447385}
-    - {fileID: 6591459185986622760}
-    - {fileID: 6591459185411352074}
-    - {fileID: 6591459185499141232}
-    - {fileID: 6591459185588893335}
-    - {fileID: 6591459184764115503}
-    - {fileID: 6591459184441884582}
-    - {fileID: 6591459186294936853}
-    - {fileID: 6591459185117910790}
-    - {fileID: 6591459185805705955}
-    - {fileID: 6591459186104649447}
-    - {fileID: 6591459186028819592}
-    - {fileID: 5796818823120318416}
-    <Camera>k__BackingField: {fileID: 4858416334914760203}
-    <Canvas>k__BackingField: {fileID: 7144662082897008949}
+    rid: 1964656014075101457
   <ShowFingerPosition>k__BackingField: 1
   <QuizName>k__BackingField: quiz1.csv
   <MaxLengthText>k__BackingField: 1000
@@ -504,6 +470,47 @@ MonoBehaviour:
   <KAlpha>k__BackingField: 0.12
   <KeyboardRectTransform>k__BackingField: {fileID: 6591459184641117418}
   <SigmaHeuristic>k__BackingField: 0
+  references:
+    version: 2
+    RefIds:
+    - rid: 1964656014075101457
+      type: {class: VisualStateSpace, ns: , asm: Environment}
+      data:
+        <VisualElements>k__BackingField:
+        - {fileID: 6591459185075646230}
+        - {fileID: 6591459185318568529}
+        - {fileID: 6591459185854898848}
+        - {fileID: 6591459186085531526}
+        - {fileID: 6591459186165849307}
+        - {fileID: 6591459185767734657}
+        - {fileID: 6591459186161473286}
+        - {fileID: 6591459186045120878}
+        - {fileID: 6591459184829080120}
+        - {fileID: 6591459185495762083}
+        - {fileID: 6591459186396263507}
+        - {fileID: 6591459186347407265}
+        - {fileID: 6591459184768319519}
+        - {fileID: 6591459186094126149}
+        - {fileID: 6591459185430717561}
+        - {fileID: 6591459185593922801}
+        - {fileID: 6591459186159326941}
+        - {fileID: 6591459184913013518}
+        - {fileID: 6591459185506277870}
+        - {fileID: 6591459185610447385}
+        - {fileID: 6591459185986622760}
+        - {fileID: 6591459185411352074}
+        - {fileID: 6591459185499141232}
+        - {fileID: 6591459185588893335}
+        - {fileID: 6591459184764115503}
+        - {fileID: 6591459184441884582}
+        - {fileID: 6591459186294936853}
+        - {fileID: 6591459185117910790}
+        - {fileID: 6591459185805705955}
+        - {fileID: 6591459186104649447}
+        - {fileID: 6591459186028819592}
+        - {fileID: 5796818823120318416}
+        <Camera>k__BackingField: {fileID: 4858416334914760203}
+        <Canvas>k__BackingField: {fileID: 7144662082897008949}
 --- !u!1 &8223744540640855525 stripped
 GameObject:
   m_CorrespondingSourceObject: {fileID: 3012917297214275305, guid: e070e87b1b8c958459f7386804ea4ab0,
@@ -546,7 +553,6 @@ MonoBehaviour:
   m_ScreenCoordScaleBias: {x: 0, y: 0, z: 0, w: 0}
   m_RequiresDepthTexture: 0
   m_RequiresColorTexture: 0
-  m_Version: 2
   m_TaaSettings:
     m_Quality: 3
     m_FrameInfluence: 0.1
@@ -554,3 +560,4 @@ MonoBehaviour:
     m_MipBias: 0
     m_VarianceClampScale: 0.9
     m_ContrastAdaptiveSharpening: 0
+  m_Version: 2

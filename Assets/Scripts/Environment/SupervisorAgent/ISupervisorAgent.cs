@@ -8,6 +8,8 @@ namespace Supervisor
 {
     public interface ISupervisorAgent
     {
+        public int StartCountdownAt { get; set; }
+
         int EpisodeCount { get; }
 
         float FixedEpisodeDuration { get; }

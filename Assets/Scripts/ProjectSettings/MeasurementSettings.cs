@@ -7,6 +7,7 @@ using System.Linq;
 using System.Reflection;
 using UnityEngine;
 
+[DefaultExecutionOrder(-10000)]
 public class MeasurementSettings : MonoBehaviour
 {
     [field: SerializeField]

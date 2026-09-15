@@ -25,6 +25,7 @@ import textUtils
 import workload
 import torch
 import shutil
+from datetime import datetime
 
 os.makedirs(r"C:\Temp", exist_ok=True)
 os.environ["TEMP"] = r"C:\Temp"
@@ -33,9 +34,6 @@ os.environ["TMPDIR"] = r"C:\Temp"
 
 import logging
 import logger_config
-
-logger_config.setup_logging("ray_hpo_debug.log")
-logging.info("HPO Script Initialized")
 
 import ray_windows_fixes
 ray_windows_fixes.apply()
@@ -63,6 +61,8 @@ def run_hpo(
     num_ray_envs: int,
     ml_args:  Optional[List[str]] = None,
 ):
+    __config_logging(session_dir)
+    
     cfg = __read_yaml(hpo_config_file)
     h = cfg.get("hpo")
     if not isinstance(h, dict):
@@ -81,7 +81,20 @@ def run_hpo(
     if "search_space" not in h or not isinstance(h["search_space"], dict):
         raise ValueError("Missing 'search_space' in the HPO config.")
 
-    missing = [k for k in h["search_space"].keys() if f"__{k}__" not in template_text]
+    missing = []
+
+    for key, spec in h["search_space"].items():
+        t = str(spec["type"]).lower()
+
+        if t == "coupled_choice":
+            placeholders = spec["outputs"]
+        else:
+            placeholders = [key]
+
+        for placeholder in placeholders:
+            if f"__{placeholder}__" not in template_text:
+                missing.append(placeholder)
+
     if missing:
         raise ValueError(
             f"Template {template_path} missing placeholders for: {missing}"
@@ -114,19 +127,64 @@ def run_hpo(
     space = {}
     for key, spec in h["search_space"].items():
         t = str(spec["type"]).lower()
+
         if t == "choice":
             space[key] = _t.choice(spec["values"])
+
         elif t == "randint":
-            space[key] = _t.randint(int(spec["low"]), int(spec["high"]))
+            space[key] = _t.randint(
+                int(spec["low"]),
+                int(spec["high"])
+            )
+
         elif t == "uniform":
-            space[key] = _t.uniform(float(spec["low"]), float(spec["high"]))
+            space[key] = _t.uniform(
+                float(spec["low"]),
+                float(spec["high"])
+            )
+
         elif t == "loguniform":
-            space[key] = _t.loguniform(float(spec["low"]), float(spec["high"]))
+            space[key] = _t.loguniform(
+                float(spec["low"]),
+                float(spec["high"])
+            )
+
+        elif t == "coupled_choice":
+            outputs = spec["outputs"]
+            values = spec["values"]
+
+            if not outputs:
+                raise ValueError(
+                    f"coupled_choice '{key}' needs outputs."
+                )
+
+            if not values:
+                raise ValueError(
+                    f"coupled_choice '{key}' needs values."
+                )
+
+            for value in values:
+                if len(value) != len(outputs):
+                    raise ValueError(
+                        f"coupled_choice '{key}': "
+                        f"{value} has {len(value)} values, "
+                        f"but {len(outputs)} outputs are defined."
+                    )
+
+            # Optuna only sees one categorical parameter.
+            space[key] = _t.choice(list(range(len(values))))
+
         else:
-            raise ValueError(f"Unknown search type: {t} for {key}")
+            raise ValueError(
+                f"Unknown search type: {t} for {key}"
+            )
         
     for key, value in h["defaults"].items():
         space[key] = float(value)
+
+    log_file = str(
+        (Path("logs") / f"ray_hpo_debug_{session_dir}.log").resolve()
+    )
 
     fixed_cfg = {
         "_environment_config_file": environment_config_file,
@@ -137,14 +195,18 @@ def run_hpo(
         "_per_trial_num_envs": per_trial_num_envs,
         "_mode": mode,
         "_no_episode_penalty": no_episode_penalty,
-        "_smoothing": smoothing
+        "_smoothing": smoothing,
+        "_log_file": log_file
     }
+
+    ray_resources = {name: float(available) for available, name in h.get("resources", [])}
 
     ray.init(
         ignore_reinit_error=True,
         include_dashboard=False,
         dashboard_host="127.0.0.1",
         dashboard_port=8265,
+        resources=ray_resources
     )
 
     if sampler_name == "optuna":
@@ -171,8 +233,12 @@ def run_hpo(
             max_t=max_t,
         )
 
+    trainable = tune.with_parameters(__trainable, search_space_spec=h["search_space"])
+    if h.get("resources"):
+        trainable = tune.with_resources(trainable, resources=lambda config: __get_trial_resources(config, h))
+
     tuner = tune.Tuner(
-        tune.with_parameters(__trainable),
+        trainable,
         param_space={**space, **fixed_cfg} if not (full_path).exists() else fixed_cfg,
         tune_config=tune.TuneConfig(
             search_alg=search,
@@ -186,7 +252,7 @@ def run_hpo(
             storage_path=textUtils.get_ray_path(local_dir),
             verbose=1,
             sync_config=ray.tune.SyncConfig(sync_artifacts=False),
-            failure_config=FailureConfig(max_failures=10),
+            failure_config=FailureConfig(max_failures=30),
             callbacks=[
                 TBXLoggerMidHParams(),
                 TrialFailureCallback()
@@ -202,21 +268,57 @@ def run_hpo(
     logging.info("Params:", best.config)
 
 
+def __get_trial_resources(config: dict, h: dict) -> dict:
+    variables = __expand_coupled_choices(config, h["search_space"])
+    variables = {**h.get("defaults", {}), **h, **variables}
 
-def __trainable(config: dict):
+    resources = {}
+
+    for available, name in h.get("resources", []):
+        if name not in h:
+            raise ValueError(f"No formula defined for resource '{name}'.")
+
+        try:
+            resources[name] = float(eval(h[name], {"__builtins__": {}}, variables))
+        except Exception as e:
+            raise ValueError(f"Could not calculate resource '{name}' using formula '{h[name]}': {e}") from e
+
+    logging.info("Trial resource requirement: " + ", ".join(f"{name}={value:.2f} GB" for name, value in resources.items()))
+    
+    return resources
+
+
+def __config_logging(file_name: str):
+    logs_dir = Path("logs")
+    logs_dir.mkdir(parents=True, exist_ok=True)
+
+    log_file = logs_dir / f"ray_hpo_debug_{file_name}.log"
+
+    logger_config.setup_logging(log_file)
+    logging.info("HPO Script Initialized")
+
+
+def __trainable(config: dict, search_space_spec: dict):
     ml_args = config.pop("_ml_args")
     template_text = config.pop("_template_text")
     per_trial_num_envs = int(config.pop("_per_trial_num_envs"))
     session_dir = config.pop("_session_dir")
 
+    log_file = config.pop("_log_file")
+    logger_config.setup_logging(log_file)
+
     ray_dir = Path(session.get_trial_dir())
     trial_suffix = session.get_trial_id()
     model_name = f"trial_{trial_suffix}"
 
-    replaces = dict(config)
+    replaces = __expand_coupled_choices(
+        config,
+        search_space_spec
+    )
 
     rendered = __render_template(
-        template_text, replaces
+        template_text,
+        replaces
     )
 
     tmp_yaml = ray_dir / f"{model_name}.yaml"
@@ -235,7 +337,7 @@ def __trainable(config: dict):
         num_envs=per_trial_num_envs
     )
 
-    ret = __run_training(cmd, config, tmp_yaml)
+    ret, _ = __run_training(cmd, config, tmp_yaml)
     time_scale = round(int(get_param(ml_args, '--time-scale')) / 2)
 
     while ret == 999 and time_scale >= 1:
@@ -254,13 +356,14 @@ def __trainable(config: dict):
         )
 
         time_scale = round(time_scale / 2)
-        ret = __run_training(cmd, config, tmp_yaml)
+        ret, last_step = __run_training(cmd, config, tmp_yaml)
 
     if ret == 999:
         logging.info(f"Trial {model_name} exceed all time_scale retries. Terminating trail...")
         session.report({
             "reward": config["_no_episode_penalty"],
-            "global_step": 0,
+            "global_step": last_step,
+            "timesteps_total": last_step
         })
 
         return
@@ -305,10 +408,21 @@ def __run_training(cmd: list[str], config: dict, tmp_yaml: Path):
     last_output_time = time.time()
     MAX_STALE_TIME = 650 
     ret = -1
+    last_memory_log = 0.0
+    last_step = 0
 
     with open(log_file, "a", buffering=65536) as logf:
         try:
             while True:
+                now = time.time()
+
+                if now - last_memory_log >= 30:
+                    workload.log_process_tree_memory(
+                        proc,
+                        f"trial={session.get_trial_id()}",
+                    )
+                    last_memory_log = now
+
                 # 1. Try to get a line from the queue without blocking
                 try:
                     line = q.get_nowait()
@@ -321,8 +435,6 @@ def __run_training(cmd: list[str], config: dict, tmp_yaml: Path):
                     last_output_time = time.time()
                     
                     parsed = parse_training_line(line)
-
-                    logging.debug(f"{session.get_trial_id()}: {parsed}")
 
                     if parsed:
                         behaviorName, step, val = parsed
@@ -337,7 +449,8 @@ def __run_training(cmd: list[str], config: dict, tmp_yaml: Path):
                             best_val = ema_reward if best_val is None else extremum(best_val, ema_reward)
 
                             logging.debug(f"{session.get_trial_id()}: reward: {best_val}; ema_reward: {ema_reward}; global_step: {step}")
-                            session.report({"reward": best_val, "global_step": step})
+                            session.report({"reward": best_val, "global_step": step, "timesteps_total": step})
+                            last_step = step
                 else:
                     # Small sleep to keep CPU usage low
                     time.sleep(0.1)
@@ -357,7 +470,8 @@ def __run_training(cmd: list[str], config: dict, tmp_yaml: Path):
 
         finally:
             __terminate_process_tree(proc)
-            return ret
+                
+        return ret, last_step
 
 
 def __enqueue_output(out, queue):
@@ -452,6 +566,28 @@ def __getBehaviorTag(metric_tag: str):
         behavior, tag = None, metric_tag
 
     return behavior, tag
+
+
+def __expand_coupled_choices(
+    replaces: dict,
+    search_space: dict
+) -> dict:
+
+    result = dict(replaces)
+
+    for key, spec in search_space.items():
+        if str(spec["type"]).lower() != "coupled_choice":
+            continue
+
+        choice_index = int(result.pop(key))
+
+        outputs = spec["outputs"]
+        selected_values = spec["values"][choice_index]
+
+        for output, value in zip(outputs, selected_values):
+            result[output] = value
+
+    return result
 
 
 def __create_mlagents_cmd(

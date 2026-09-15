@@ -2406,10 +2406,7 @@ MonoBehaviour:
   <DecisionPeriod>k__BackingField: 4
   <UseVisionAgent>k__BackingField: 0
   <FocusStateSpace>k__BackingField:
-    <VisualElements>k__BackingField:
-    - {fileID: 235140758}
-    <Camera>k__BackingField: {fileID: 948979425}
-    <Canvas>k__BackingField: {fileID: 0}
+    rid: -2
   <MaxCarSpeed>k__BackingField: 150
   <ShowProjectedCarPositionOnX>k__BackingField: 0
   <CarController>k__BackingField: {fileID: 453181450}
@@ -2422,6 +2419,7 @@ MonoBehaviour:
     <NumberOfSamples>k__BackingField: 10
     <Sigma>k__BackingField: 0.2
     <SigmaMean>k__BackingField: 0
+    <SigmaMeanDecayFactor>k__BackingField: 0
     <ObservationProbability>k__BackingField: 0.9
     <NumberOfBins>k__BackingField: 40
     <UseSampleVelocity>k__BackingField: 0
@@ -2433,6 +2431,11 @@ MonoBehaviour:
   <LogRewardDetails>k__BackingField: 0
   <SpeedText>k__BackingField: {fileID: 62300791}
   GhostMaterial: {fileID: 2100000, guid: 2354733c3e7525d4abd634ef953b98c0, type: 2}
+  references:
+    version: 2
+    RefIds:
+    - rid: -2
+      type: {class: , ns: , asm: }
 --- !u!114 &453181447
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -2925,6 +2928,7 @@ MonoBehaviour:
     <NumberOfSamples>k__BackingField: 10
     <Sigma>k__BackingField: 0.2
     <SigmaMean>k__BackingField: 0.01
+    <SigmaMeanDecayFactor>k__BackingField: 0
     <ObservationProbability>k__BackingField: 0.9
     <NumberOfBins>k__BackingField: 40
     <UseSampleVelocity>k__BackingField: 1
@@ -7141,22 +7145,10 @@ MonoBehaviour:
   <BeliefUpdater>k__BackingField: {fileID: 453181456}
   <UseBeliefStateForTraffic>k__BackingField: 1
   <Player>k__BackingField: {fileID: 453181445}
-  <ScenarioDistance>k__BackingField: 5000
   <FinishPrefab>k__BackingField: {fileID: 4441425058849205971, guid: 76f2788346dab094ebed1bdf6bd2bf78,
     type: 3}
   <WrongDirectionPrefab>k__BackingField: {fileID: 4441425058849205971, guid: 79068d7887e184448b91bda43de6befe,
     type: 3}
-  <MinSpeed>k__BackingField: 100
-  <MaxSpeed>k__BackingField: 150
-  <Step>k__BackingField: 10
-  <IsDeterministicScenario>k__BackingField: 0
-  <SignEveryXRoad>k__BackingField: 1
-  <SpawnCars>k__BackingField: 1
-  <TimeBetweenSpawns>k__BackingField: 5
-  <MaxCars>k__BackingField: 10
-  <FasterCarsSpeed>k__BackingField: 10
-  <SlowerCarsSpeed>k__BackingField: -10
-  <WritePerformanceLog>k__BackingField: 0
   <SteeringSensitivity>k__BackingField: 0.5
   <SaturationPercentage>k__BackingField: 35
   <Coefficient>k__BackingField: 95
@@ -10901,7 +10893,6 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   <SupervisorAgent>k__BackingField: {fileID: 1614785579}
-  <VisionAgents>k__BackingField: []
   <ProjectSettingsText>k__BackingField: {fileID: 1975255579}
   <VisionAgentPrefab>k__BackingField: {fileID: 2535513409964313978, guid: 57e72734383464949936860142726080,
     type: 3}
@@ -10923,6 +10914,7 @@ MonoBehaviour:
   <UseVisionAgentPerTask>k__BackingField: 1
   <HeuristicModeForVisionAgent>k__BackingField: 1
   <UseConstantAspectRatio>k__BackingField: 1
+  _visionAgents: []
 --- !u!114 &1583402090
 MonoBehaviour:
   m_ObjectHideFlags: 1
@@ -11561,7 +11553,7 @@ MonoBehaviour:
   <FileNameForScores>k__BackingField: scores_experiment_gaze_recording_test.csv
   <PlayerName>k__BackingField: player1
   <MaxNumberEpisodes>k__BackingField: 0
-  <MinimumDurationForMeasurement>k__BackingField: 0
+  <MinimumScoreForMeasurement>k__BackingField: 20
   <IsTrainingMode>k__BackingField: 0
   <IsSupervised>k__BackingField: 0
   <MeasurePerformance>k__BackingField: 1
@@ -11837,7 +11829,6 @@ MonoBehaviour:
   <OnScreenDurationsMax>k__BackingField: 15
   <OffScreenDurationsMin>k__BackingField: 5
   <OffScreenDurationsMax>k__BackingField: 20
-  VisionAgents: []
   _snoozeGameObject: {fileID: 425387468}
   <PauseOnlyVision>k__BackingField: 1
 --- !u!114 &1614785582
@@ -11912,7 +11903,6 @@ MonoBehaviour:
   <OnScreenDurationsMax>k__BackingField: 15
   <OffScreenDurationsMin>k__BackingField: 2
   <OffScreenDurationsMax>k__BackingField: 5
-  VisionAgents: []
   _snoozeGameObject: {fileID: 425387468}
 --- !u!1 &1619971402
 GameObject:

@@ -7,6 +7,13 @@
       "dependencies": {},
       "hash": "90fa6db024148d466fe738f58fd4263c7267346b"
     },
+    "com.mackysoft.serializereference-extensions": {
+      "version": "https://github.com/mackysoft/Unity-SerializeReferenceExtensions.git?path=Assets/MackySoft/MackySoft.SerializeReferenceExtensions",
+      "depth": 0,
+      "source": "git",
+      "dependencies": {},
+      "hash": "5fadcb6564f0c6e988641e2e4a4aba4b6b1caafe"
+    },
     "com.modoium.service": {
       "version": "file:com.modoium.service",
       "depth": 0,

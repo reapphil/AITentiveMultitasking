@@ -11,6 +11,15 @@ using UnityEngine;
 using UnityEngine.UI;
 
 
+public enum TargetVisualObjects
+{
+    SpeedLimit,
+    TargetLane,
+    Speed,
+    Position
+}
+
+
 public abstract class DrivingAgentHumanCognitionBase<TBeliefState> : DrivingAgent, ICRTask
 {
     [field: SerializeField, ProjectAssign]
@@ -33,32 +42,13 @@ public abstract class DrivingAgentHumanCognitionBase<TBeliefState> : DrivingAgen
 
     public BelievableObject<TBeliefState> BelievableObject { get; set; }
 
-
-    protected GameObject BeliefCarPosition;
-
-    protected BeliefUpdater BeliefUpdater;
-
-    protected int LastObservedSpeed;
-
-
-    public abstract override void CollectObservations(VectorSensor sensor);
-
-    protected abstract void InitBelievableObject();
-
-    protected abstract float GetDistanceBetweenTrueAndBeliefPosition();
-
-
-    private const float NULLOBSERVATIONPENALTY = 0.3f;
-
-    private VisionAgent _visionAgent;
-
-    private bool? _isVisible = null;
+    public abstract void AddBeliefObservationsToSensor(VectorSensor sensor);
 
     public virtual bool IsVisible
     {
         get
         {
-            if(_isVisible != null)
+            if (_isVisible != null)
             {
                 return _isVisible.Value;
             }
@@ -71,11 +61,11 @@ public abstract class DrivingAgentHumanCognitionBase<TBeliefState> : DrivingAgen
             {
                 if (UseVisionAgent)
                 {
-                    if (GetPixelVisionAgent())
+                    if (GetPixelVisionAgent() != null)
                     {
-                        return GetProjectionAtGaze() != null && GetRoadGameObjectAtGaze() != null;
+                        return GetRoadGameObjectAtGaze() != null;
                     }
-                    
+
                     return FocusStateSpace.Encoding[0] == 1;
                 }
                 else
@@ -85,11 +75,39 @@ public abstract class DrivingAgentHumanCognitionBase<TBeliefState> : DrivingAgen
             }
         }
 
-        set 
-        { 
+        set
+        {
             _isVisible = value;
         }
     }
+
+
+    protected GameObject BeliefCarPosition { get; set; }
+
+    protected BeliefUpdater BeliefUpdater { get; set; }
+
+    protected int LastObservedSpeed { get; set; }
+
+    protected float TargetFactor { get; set; }
+
+    protected float ObservationFactor { get; set; }
+
+
+    public abstract override void CollectObservations(VectorSensor sensor);
+
+    protected abstract void InitBelievableObject();
+
+    protected abstract float GetDistanceBetweenTrueAndBeliefPosition();
+
+    protected Dictionary<TargetVisualObjects, bool> _observedTargetObjects = Enum.GetValues(typeof(TargetVisualObjects)).Cast<TargetVisualObjects>().ToDictionary(x => x, _ => false);
+
+
+    private const float NULLOBSERVATIONPENALTY = 0.3f;
+
+    private VisionAgent _visionAgent;
+
+    private bool? _isVisible = null;
+
 
     public override void OnEpisodeBegin()
     {
@@ -132,21 +150,17 @@ public abstract class DrivingAgentHumanCognitionBase<TBeliefState> : DrivingAgen
         }
     }
 
-    private void SetGhostCarVisible(bool showGhostCar)
-    {
-        foreach (Renderer renderer in BeliefCarPosition.GetComponentsInChildren<Renderer>(true))
-        {
-            renderer.enabled = showGhostCar;
-        }
-    }
-
     protected float GetVisionFactor()
     {
         float carPositionFactor = (1 - BelievableObject.Entropy01) * 0.5f;
-        float targetLaneFactor = GameManager.WasNextTargetLaneObserved || GameManager.WasCurrentTargetLaneObserved ? 0.25f : 0;
-        float targetSpeedFactor = GameManager.WasNextTargetSpeedObserved || GameManager.WasCurrentTargetSpeedObserved ? 0.25f : 0;
+        float speedoMeterFactor = GetSpeedometerFactor() * 0.5f;
+        ObservationFactor = carPositionFactor + speedoMeterFactor;
 
-        float factor = carPositionFactor + targetLaneFactor + targetSpeedFactor;
+        float targetLaneFactor = GameManager.WasNextTargetLaneObserved || GameManager.WasCurrentTargetLaneObserved ? 0.5f : 0;
+        float targetSpeedFactor = GameManager.WasNextTargetSpeedObserved || GameManager.WasCurrentTargetSpeedObserved ? 0.5f : 0;
+        TargetFactor = targetLaneFactor + targetSpeedFactor;
+
+        float factor = ObservationFactor * TargetFactor;
 
         if (LogRewardDetails)
         {
@@ -156,14 +170,35 @@ public abstract class DrivingAgentHumanCognitionBase<TBeliefState> : DrivingAgen
         return factor;
     }
 
-    private PixelVisionAgent GetPixelVisionAgent()
+    protected IPixelVisionAgent GetPixelVisionAgent()
     {
-        return _visionAgent != null && _visionAgent is PixelVisionAgent ? (PixelVisionAgent)_visionAgent : null;
+        return _visionAgent != null && _visionAgent is IPixelVisionAgent ? (IPixelVisionAgent)_visionAgent : null;
     }
 
-    private bool IsFocusedByPixelVisionAgent()
+    protected float GetSpeedometerFactor()
     {
-        return GetPixelVisionAgent() && ReferenceEquals(GetPixelVisionAgent().FocusedTask, this);
+        float factor = 1 - Math.Abs(LastObservedSpeed - CarSpeed) / 30;
+
+        return factor < 0 ? 0 : factor;
+    }
+
+    protected bool IsFocusedByPixelVisionAgent()
+    {
+        return GetPixelVisionAgent() != null && ReferenceEquals(GetPixelVisionAgent().FocusedTask, this);
+    }
+
+    protected GameObject GetRoadGameObjectAtGaze()
+    {
+        return GetPixelVisionAgent().ObjectsAtGaze.FirstOrDefault(x => x != null && x.name == "RoadTile(Clone)");
+    }
+
+
+    private void SetGhostCarVisible(bool showGhostCar)
+    {
+        foreach (Renderer renderer in BeliefCarPosition.GetComponentsInChildren<Renderer>(true))
+        {
+            renderer.enabled = showGhostCar;
+        }
     }
 
     private void UpdateCurrentGoal()
@@ -186,18 +221,9 @@ public abstract class DrivingAgentHumanCognitionBase<TBeliefState> : DrivingAgen
 
             if (gameObject != null)
             {
-                _projectionTravelTime = GetTimeToReachObjectZ(gameObject);
-            }
-            else
-            {
-                _projectionTravelTime = 0;
+                ProjectionTravelTime = GetTimeToReachObjectZ(gameObject);
             }
         }
-    }
-
-    private GameObject GetRoadGameObjectAtGaze()
-    {
-        return GetPixelVisionAgent().ObjectsAtGaze.FirstOrDefault(x => x != null && x.name == "RoadTile(Clone)");
     }
 
     private GameObject GetProjectionAtGaze()
@@ -209,14 +235,15 @@ public abstract class DrivingAgentHumanCognitionBase<TBeliefState> : DrivingAgen
     {
         List<GameObject> observedObjects = GetPixelVisionAgent().ObjectsAtGaze;
 
-        GameManager.UpdateCurrentObservedTargetSpeed(this.gameObject, observedObjects);
-        GameManager.UpdateCurrentObservedTargetPosition(this.gameObject, observedObjects);
+        _observedTargetObjects[TargetVisualObjects.SpeedLimit] = GameManager.UpdateCurrentObservedTargetSpeed(this.gameObject, observedObjects);
+        _observedTargetObjects[TargetVisualObjects.TargetLane] = GameManager.UpdateCurrentObservedTargetPosition(this.gameObject, observedObjects);
         GameManager.UpdateCurrentObservedDistanceToOverheadSign(this.gameObject, observedObjects);
         GameManager.UpdateCurrentObservedDistanceToSpeedSign(this.gameObject, observedObjects);
         
         int observedCarSpeed = GetSpeedTextValue(observedObjects);
+        _observedTargetObjects[TargetVisualObjects.Speed] = observedCarSpeed != -1;
         LastObservedSpeed = observedCarSpeed != - 1 ? observedCarSpeed : LastObservedSpeed;
-        //Debug.Log(_lastObservedSpeed);
+        _observedTargetObjects[TargetVisualObjects.Position] = IsVisible;
     }
 
     private void UpdateCurrentGoalFocusAgent()
@@ -241,16 +268,18 @@ public abstract class DrivingAgentHumanCognitionBase<TBeliefState> : DrivingAgen
 
     protected override Vector3 GetProjectedCarPositionIn(float seconds)
     {
-        Vector3 velocity = GetComponent<Rigidbody>().linearVelocity;
+        if(BelievableObjectConfig.UpdatePeriod == 0)
+        {
+            Debug.LogError("BelievableObjectConfig.UpdatePeriod is 0.");
+        }
 
-        Vector3 projectionDistance = new Vector3(BelievableObject.EstimatedVelocity / BelievableObjectConfig.UpdatePeriod, velocity.y, velocity.z) * seconds;
+        Vector3 projectionDistance = (BelievableObject.EstimatedVelocity / BelievableObjectConfig.UpdatePeriod) * seconds;
         Vector3 projectedCarPosition = BeliefCarPosition.transform.position + (projectionDistance.z < 4 ? new Vector3(projectionDistance.x, projectionDistance.y, 4) : projectionDistance);
 
         return projectedCarPosition;
     }
 
-
-    private float GetTimeToReachObjectZ(GameObject gameObject)
+    protected float GetTimeToReachObjectZ(GameObject gameObject)
     {
         Vector3 velocity = GetComponent<Rigidbody>().linearVelocity;
 
@@ -268,6 +297,7 @@ public abstract class DrivingAgentHumanCognitionBase<TBeliefState> : DrivingAgen
 
         return distanceZ / Mathf.Abs(velocity.z);
     }
+
 
     private int GetSpeedTextValue(List<GameObject> observedObjects)
     {

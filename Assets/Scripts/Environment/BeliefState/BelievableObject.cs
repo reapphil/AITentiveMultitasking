@@ -4,9 +4,34 @@ using UnityEngine;
 
 public abstract class BelievableObject<TBeliefState> : MonoBehaviour, IBelievableObject
 {
-    public bool IsVisible { get; set; }
+    private bool _isVisible;
+    private Func<bool> _isVisibleProvider;
 
-    public float EstimatedVelocity { get; protected set; } = 0;
+    public bool IsVisible
+    {
+        get
+        {
+            return _isVisibleProvider != null
+                ? _isVisibleProvider()
+                : _isVisible;
+        }
+        set
+        {
+            _isVisible = value;
+        }
+    }
+
+    public void SetIsVisibleProvider(Func<bool> isVisibleProvider)
+    {
+        _isVisibleProvider = isVisibleProvider;
+    }
+
+    public bool IsVisibleProviderProvided()
+    {
+        return _isVisibleProvider != null;
+    }
+
+    public Vector3 EstimatedVelocity { get; protected set; } = Vector3.zero;
 
     public event Action<IBelievableObject> Destructed;
 
@@ -23,6 +48,8 @@ public abstract class BelievableObject<TBeliefState> : MonoBehaviour, IBelievabl
     public abstract void UpdateBeliefState(float updateTime);
 
     public abstract void InitBeliefState(System.Random rand, BelievableObjectConfig believableObjectConfig);
+
+    public abstract void ResetBeliefState();
 
 
     protected virtual void OnDestroy()

@@ -26,6 +26,17 @@ public static class GameObjectExtensions
         return null;
     }
 
+    public static Component GetComponentExact(this GameObject gameObject, Type type)
+    {
+        foreach (var component in gameObject.GetComponents(type))
+        {
+            if (component.GetType() == type)
+                return component;
+        }
+
+        return null;
+    }
+
     public static List<Component> GetComponentsInHierarchy<T>(this GameObject gameObject)
     {
         return GetComponentsInHierarchy(gameObject, typeof(T));
@@ -43,16 +54,15 @@ public static class GameObjectExtensions
         return components;
     }
 
+    public static T FindFirstExactOrDerived<T>()
+    {
+        return (T)(object)FindFirstExactOrDerived(typeof(T));
+    }
+
     public static Component FindFirstExactOrDerived(Type type)
     {
-        if (!typeof(Component).IsAssignableFrom(type))
-        {
-            Debug.LogError($"Type {type} is not a Component.");
-            return null;
-        }
-
         // Find all objects of the given type
-        Component[] allObjects = GameObject.FindObjectsByType<Component>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+        Component[] allObjects = FindExactOrDerived(type);
 
         Component firstDerived = null;
 
@@ -66,6 +76,18 @@ public static class GameObjectExtensions
         }
 
         return firstDerived; // Return first found derived type if no exact match was found
+    }
+
+    public static Component[] FindExactOrDerived(Type type)
+    {
+        if (!typeof(Component).IsAssignableFrom(type))
+        {
+            Debug.LogError($"Type {type} is not a Component.");
+            return null;
+        }
+
+        // Find all objects of the given type
+        return GameObject.FindObjectsByType<Component>(FindObjectsInactive.Include, FindObjectsSortMode.None);
     }
 
     public static List<GameObject> GetAllParents(this GameObject obj, string stopCondition = "")

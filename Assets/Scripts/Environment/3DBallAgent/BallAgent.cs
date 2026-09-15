@@ -87,7 +87,7 @@ public abstract class BallAgent : Task, IComparable<BallAgent>, IBallAgent
 
     protected Rigidbody _ballRb;
 
-    protected EnvironmentParameters _resetParams;
+    protected Unity.MLAgents.EnvironmentParameters _resetParams;
 
 
     private bool _isFocused;

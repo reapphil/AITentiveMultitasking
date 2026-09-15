@@ -10,40 +10,82 @@ public class ShowIfAttributeDrawer : PropertyDrawer
 {
     public override float GetPropertyHeight(SerializedProperty property, GUIContent label)
     {
-        // Calculate the property height, if we don't meet the condition and the draw 
-        // Mode is DontDraw, then height will be 0.
         bool meetsCondition = MeetsConditions(property);
         var showIfAttribute = this.attribute as ShowIfAttribute;
 
-        if (!meetsCondition && showIfAttribute.Action ==
-                                       ActionOnConditionFail.DontDraw)
+        if (!meetsCondition && showIfAttribute.Action == ActionOnConditionFail.DontDraw)
+        {
             return 0;
-        return base.GetPropertyHeight(property, label);
+        }
+
+        float height = EditorGUI.GetPropertyHeight(property, label, true);
+
+        if (!string.IsNullOrEmpty(showIfAttribute.Header))
+        {
+            height += EditorGUIUtility.singleLineHeight +
+                      EditorGUIUtility.standardVerticalSpacing;
+        }
+
+        return height;
     }
 
     public override void OnGUI(Rect position, SerializedProperty property, GUIContent label)
     {
         bool meetsCondition = MeetsConditions(property);
-        // Early out, if conditions met, draw and go.
+
         if (meetsCondition)
         {
+            var showIfAttribute = this.attribute as ShowIfAttribute;
+
+            DrawHeaderIfNeeded(ref position, showIfAttribute);
+
             EditorGUI.PropertyField(position, property, label, true);
             return;
         }
 
-        var showIfAttribute = this.attribute as ShowIfAttribute;
-        if (showIfAttribute.Action == ActionOnConditionFail.DontDraw)
+        var attribute = this.attribute as ShowIfAttribute;
+
+        if (attribute.Action == ActionOnConditionFail.DontDraw)
         {
             return;
         }
-        else if (showIfAttribute.Action == ActionOnConditionFail.JustDisable)
+        else if (attribute.Action == ActionOnConditionFail.JustDisable)
         {
+            DrawHeaderIfNeeded(ref position, attribute);
+
             EditorGUI.BeginDisabledGroup(true);
             EditorGUI.PropertyField(position, property, label, true);
             EditorGUI.EndDisabledGroup();
         }
     }
 
+    private static void DrawHeaderIfNeeded(
+        ref Rect position,
+        ShowIfAttribute showIfAttribute)
+    {
+        if (string.IsNullOrEmpty(showIfAttribute.Header))
+        {
+            return;
+        }
+
+        var headerRect = new Rect(
+            position.x,
+            position.y,
+            position.width,
+            EditorGUIUtility.singleLineHeight);
+
+        EditorGUI.LabelField(
+            headerRect,
+            showIfAttribute.Header,
+            EditorStyles.boldLabel);
+
+        float headerHeight =
+            EditorGUIUtility.singleLineHeight +
+            EditorGUIUtility.standardVerticalSpacing;
+
+        position.y += headerHeight;
+        position.height -= headerHeight;
+    }
 
     #region Reflection helpers.
     private static MethodInfo GetMethod(object target, string methodName)
@@ -61,9 +103,9 @@ public class ShowIfAttributeDrawer : PropertyDrawer
     private static IEnumerable<PropertyInfo> GetAllProperties(object target, Func<PropertyInfo, bool> predicate)
     {
         List<Type> types = new List<Type>()
-            {
-                target.GetType()
-            };
+        {
+            target.GetType()
+        };
 
         while (types.Last().BaseType != null)
         {
@@ -72,10 +114,11 @@ public class ShowIfAttributeDrawer : PropertyDrawer
 
         for (int i = types.Count - 1; i >= 0; i--)
         {
-            IEnumerable<PropertyInfo> propertyInfos = types[i].GetProperties(BindingFlags.Instance |
+            IEnumerable<PropertyInfo> propertyInfos = types[i].GetProperties(
+                BindingFlags.Instance |
                 BindingFlags.Static |
-                BindingFlags.NonPublic | 
-                BindingFlags.Public | 
+                BindingFlags.NonPublic |
+                BindingFlags.Public |
                 BindingFlags.DeclaredOnly).Where(predicate);
 
             foreach (var propertyInfo in propertyInfos)
@@ -87,9 +130,10 @@ public class ShowIfAttributeDrawer : PropertyDrawer
 
     private static IEnumerable<MethodInfo> GetAllMethods(object target, Func<MethodInfo, bool> predicate)
     {
-        IEnumerable<MethodInfo> methodInfos = target.GetType().GetMethods(BindingFlags.Instance | 
+        IEnumerable<MethodInfo> methodInfos = target.GetType().GetMethods(
+            BindingFlags.Instance |
             BindingFlags.Static |
-            BindingFlags.NonPublic | 
+            BindingFlags.NonPublic |
             BindingFlags.Public).Where(predicate);
 
         return methodInfos;
@@ -123,6 +167,7 @@ public class ShowIfAttributeDrawer : PropertyDrawer
         if (conditionValues.Count > 0)
         {
             bool met;
+
             if (showIfAttribute.Operator == ConditionOperator.And)
             {
                 met = true;
@@ -139,6 +184,7 @@ public class ShowIfAttributeDrawer : PropertyDrawer
                     met = met || value;
                 }
             }
+
             return met;
         }
         else

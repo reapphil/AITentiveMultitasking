@@ -23,7 +23,7 @@ public static class ProjectManager
 
     public static void EnableComponents()
     {
-        List<(Component, FieldInfo)> values = GetAttributeFieldsForProject<EnablesAttribute>();
+        List<(Component, FieldInfo)> values = AttributeUtil.GetAttributeFieldsForProject<EnablesAttribute>();
 
         foreach ((Component component, FieldInfo field) in values)
         {
@@ -50,18 +50,11 @@ public static class ProjectManager
         }
     }
 
-    public static List<(Component, FieldInfo)> GetAttributeFieldsForProject<T>() where T : Attribute
-    {
-        List<GameObject> allObjects = GameObject.FindObjectsByType<GameObject>(FindObjectsSortMode.None).ToList();
-
-        return ProjectManager.GetAttributeFieldsFor<T>(allObjects);
-    }
-
     public static List<(Component, FieldInfo)> GetProjectAssignFieldsForTaskPrefabs()
     {
         List<GameObject> allObjects = GetGameObjectHierarchyOf(ProjectSettings.TasksGameObjects);
 
-        return ProjectManager.GetAttributeFieldsFor<ProjectAssignAttribute>(allObjects);
+        return AttributeUtil.GetAttributeFieldsFor<ProjectAssignAttribute>(allObjects);
     }
 
     public static List<(Component, FieldInfo)> GetProjectAssignFieldsForVisionPrefab()
@@ -73,15 +66,15 @@ public static class ProjectManager
             .Cast<Component>()
             .ToList();
 
-        return ProjectManager.GetAttributeFieldsFor<ProjectAssignAttribute>(allComponents);
+        return AttributeUtil.GetAttributeFieldsFor<ProjectAssignAttribute>(allComponents);
     }
 
     public static List<(Component, FieldInfo)> GetProjectAssignFieldsForSupervisor()
     {
-        List<(Component, FieldInfo)> result = GetAttributeFieldsFor<ProjectAssignAttribute>(new List<GameObject>() { ProjectSettings.SupervisorAgent.gameObject });
+        List<(Component, FieldInfo)> result = AttributeUtil.GetAttributeFieldsFor<ProjectAssignAttribute>(new List<GameObject>() { ProjectSettings.SupervisorAgent.gameObject });
         result.RemoveAll(x => x.Item1.GetType().IsSubclassOf(typeof(SupervisorAgent)) || x.Item1.GetType() == typeof(SupervisorAgent));
 
-        return ProjectManager.GetAttributeFieldsFor<ProjectAssignAttribute>(ProjectSettings.GetSupervisorAgentForSupervisorChoice(), result);
+        return AttributeUtil.GetAttributeFieldsFor<ProjectAssignAttribute>(ProjectSettings.GetSupervisorAgentForSupervisorChoice(), result);
     }
 
     /**
@@ -116,7 +109,16 @@ public static class ProjectManager
                     {
                         if (Attribute.IsDefined(field, typeof(ProjectAssignAttribute)))
                         {
-                            Component projectAssignComponent = ProjectSettings.GetManagedComponentFor(t);
+                            Component projectAssignComponent;
+
+                            try
+                            {
+                                projectAssignComponent = ProjectSettings.GetManagedComponentFor(t);
+                            }
+                            catch (NullReferenceException)
+                            {
+                                projectAssignComponent = GameObjectExtensions.FindFirstExactOrDerived(t);
+                            }
 
                             // If the field exists, set its value
                             if (projectAssignComponent != null)
@@ -142,42 +144,6 @@ public static class ProjectManager
     }
 
 
-    private static List<(Component, FieldInfo)> GetAttributeFieldsFor<T>(Component component, List<(Component, FieldInfo)> fieldsWithAttribute = null) where T : Attribute
-    {
-        if (fieldsWithAttribute == null)
-        {
-            fieldsWithAttribute = new();
-        }
-
-        BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
-
-        List<Type> types = new();
-        Behaviour behaviour = component as Behaviour;
-
-        if (component != null && behaviour != null && behaviour.enabled && behaviour.gameObject.activeSelf)
-        {
-            types = component.GetType().GetParentTypes().ToList();
-            types.Add(component.GetType());
-        }
-
-        foreach (Type t in types)
-        {
-            foreach (var field in t.GetFields(flags))
-            {
-                if (Attribute.IsDefined(field, typeof(T)))
-                {
-                    //The following if condition prevents that the same field of the same type is added multiple times to the list
-                    if (!fieldsWithAttribute.ConvertAll(x => (x.Item1.GetType().GetLowestBaseTypeInHierarchyOf(typeof(Task)), x.Item2)).ToList().Contains((component.GetType().GetLowestBaseTypeInHierarchyOf(typeof(Task)), field)))
-                    {
-                        fieldsWithAttribute.Add((component, field));
-                    }
-                }
-            }
-        }
-
-        return fieldsWithAttribute;
-    }
-
     private static List<GameObject> GetGameObjectHierarchyOf(GameObject[] gameObjects)
     {
         List<GameObject> allObjects = new();
@@ -196,33 +162,6 @@ public static class ProjectManager
         }
 
         return allObjects;
-    }
-
-    private static List<(Component, FieldInfo)> GetAttributeFieldsFor<T>(List<GameObject> allObjects) where T : Attribute
-    {
-        List<(Component, FieldInfo)> projectAssignFields = new();
-
-        foreach (GameObject go in allObjects)
-        {
-            foreach (Component component in go.GetComponents(typeof(Component)))
-            {
-                projectAssignFields = GetAttributeFieldsFor<T>(component, projectAssignFields);
-            }
-        }
-
-        return projectAssignFields;
-    }
-
-    private static List<(Component, FieldInfo)> GetAttributeFieldsFor<T>(List<Component> components) where T : Attribute
-    {
-        List<(Component, FieldInfo)> projectAssignFields = new();
-
-        foreach (Component component in components)
-        {
-            projectAssignFields = GetAttributeFieldsFor<T>(component, projectAssignFields);
-        }
-
-        return projectAssignFields;
     }
 
     private static IProjectSettings LoadProjectSettings()

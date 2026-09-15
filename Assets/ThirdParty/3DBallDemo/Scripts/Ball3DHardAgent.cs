@@ -8,7 +8,7 @@ public class Ball3DHardAgent : Agent
     [Header("Specific to Ball3DHard")]
     public GameObject ball;
     Rigidbody m_BallRb;
-    EnvironmentParameters m_ResetParams;
+    Unity.MLAgents.EnvironmentParameters m_ResetParams;
 
     public override void Initialize()
     {

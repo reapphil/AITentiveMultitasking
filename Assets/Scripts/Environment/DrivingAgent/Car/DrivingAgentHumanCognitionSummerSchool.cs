@@ -14,6 +14,8 @@ public class DrivingAgentHumanCognitionSummerSchool : DrivingAgentHumanCognition
     private int _maxCars = 0;
 
 
+    public override void AddBeliefObservationsToSensor(VectorSensor sensor) { }
+
     public override void CollectObservations(VectorSensor sensor)
     {
         sensor.AddObservation(BelievableObject.EstimatedVelocity);
@@ -45,8 +47,8 @@ public class DrivingAgentHumanCognitionSummerSchool : DrivingAgentHumanCognition
 
     protected override float GetReward()
     {
-        float projectedDistanceToTargetLaneCenter = Math.Abs(GetProjectedCarPositionIn(_projectionTravelTime).x - GameManager.CurrentObservedTargetPosition.x);
-        float laneReward = GaussianReward(projectedDistanceToTargetLaneCenter, LANESIGMA);
+        float projectedDistanceToTargetLaneCenter = Math.Abs(GetProjectedCarPositionIn(ProjectionTravelTime).x - GameManager.CurrentObservedTargetPosition.x);
+        float laneReward = GaussianReward(projectedDistanceToTargetLaneCenter, _laneSigma);
 
         float maxDistanceToTargetSpeed = Math.Max(Math.Abs(GameManager.CurrentObservedTargetSpeed), Math.Abs(GameManager.CurrentObservedTargetSpeed - MaxCarSpeed));
         float distanceToTargetSpeed = Mathf.Abs(CarSpeed - GameManager.CurrentObservedTargetSpeed);

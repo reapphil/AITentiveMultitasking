@@ -74,6 +74,10 @@ public class Road : MonoBehaviour {
 
     private RoadContext _roadContext;
 
+    private static int _speedLimitIndex = 0;
+
+    private static int _targetLaneIndex = 0;
+
 
     public void InitRoadLength(GameContext gameContext) 
     {
@@ -89,6 +93,12 @@ public class Road : MonoBehaviour {
         }
     }
 
+    public static void ResetSigns()
+    {
+        _speedLimitIndex = 0;
+        _targetLaneIndex = 0;
+    }
+
     public void InitRoads(RoadContext roadContext) {
         _roadContext = roadContext;
         Reset();
@@ -102,13 +112,20 @@ public class Road : MonoBehaviour {
         int newZPosition = (int) Random.Range( 10f, RoadLength - (RoadLength * 0.1f));
 
         SpeedSign.gameObject.transform.localPosition = new Vector3(0, 0, newZPosition);
-        
+
+
         //Get Random Speed Value
         int steps = ((_roadContext.GameContext.MaxSpeed - _roadContext.GameContext.MinSpeed) / _roadContext.GameContext.Step) + 1;
         int randomIndex = Random.Range(0, steps);
-        int randomNumber = _roadContext.GameContext.MinSpeed + (randomIndex * _roadContext.GameContext.Step);
+        int speed = _roadContext.GameContext.MinSpeed + (randomIndex * _roadContext.GameContext.Step);
+
+        if (!_roadContext.GameContext.IsRandomScenario)
+        {
+            speed = _roadContext.GameContext.Speeds[_speedLimitIndex];
+            _speedLimitIndex = _speedLimitIndex < _roadContext.GameContext.Speeds.Count - 1 ? _speedLimitIndex + 1 : 0;
+        }
         
-        SpeedSign.SetSpeedText(randomNumber);        
+        SpeedSign.SetSpeedText(speed);        
     }
 
     public Lane GetActiveLine() {
@@ -229,15 +246,26 @@ public class Road : MonoBehaviour {
             int newZPosition = (int) Random.Range(isFirstSpawn ? 40f : 10f, RoadLength - laneSwitchLengthMaxSpeed);
 
             OverheadSign.gameObject.transform.localPosition = new Vector3(0, 5, newZPosition);
+
             _activeLane = OverheadSign.AssignRandomSign(previousLane);
-        } else {
+
+            if (!_roadContext.GameContext.IsRandomScenario)
+            {
+                _activeLane = _roadContext.GameContext.TargetLanes[_targetLaneIndex];
+                OverheadSign.AssignLane(_activeLane);
+                _targetLaneIndex = _targetLaneIndex < _roadContext.GameContext.TargetLanes.Count - 1 ? _targetLaneIndex + 1 : 0;
+            }   
+        } 
+        else 
+        {
             _activeLane = previousLane;
         }
       
         DrawDrivingLanes(previousLane);
     }
 
-    public bool IsInFrontOfOverheadSign(Vector3 position) {
+    public bool IsInFrontOfOverheadSign(Vector3 position) 
+    {
         return OverheadSign.gameObject.transform.position.z > position.z;
     }
 
@@ -246,11 +274,13 @@ public class Road : MonoBehaviour {
         return SpeedSign.gameObject.transform.position.z - position.z;
     }
 
-    public void ResetLines() {
+    public void ResetLines() 
+    {
         LinesToDraw.Clear();
     }
 
-    public void Reset() {
+    public void Reset() 
+    {
         LoggedOptimalLaneChangeEnd = true;
     }
 
@@ -272,14 +302,6 @@ public class Road : MonoBehaviour {
         {
             Debug.DrawLine(line.startPosition, line.endPosition, line.color, 1f);
         }
-        
-        /**
-        if (!LoggedOptimalLaneChangeEnd && _gameManager.CarController.transform.position.z >= _afterOverheadSignLinePosition.z)
-        {
-            LoggedOptimalLaneChangeEnd = true;
-            _gameManager.PerfLogWriter.WriteInfoLine(InfoLineType.OptimalLaneChangeEnd, (float)_activeLane);
-        }
-        **/
     }
 
     private void PlaceRoadTiles()

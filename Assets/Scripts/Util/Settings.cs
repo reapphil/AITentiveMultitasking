@@ -8,6 +8,7 @@ using UnityEngine;
 public class HyperparametersBase : ISettings
 {
     public int version { get; set; }
+    public bool? loadDefaultValuesForMissingProperties { get; set; } = true;
     public bool? autonomous;
     public string? supervisorModelName;
     public float? timeScale;
@@ -25,6 +26,7 @@ public class HyperparametersBase : ISettings
     public HyperparametersBase(HyperparametersBase hyperparametersBase)
     {
         this.version = hyperparametersBase.version;
+        this.loadDefaultValuesForMissingProperties = hyperparametersBase.loadDefaultValuesForMissingProperties;
         this.autonomous = hyperparametersBase.autonomous;
         this.supervisorModelName = hyperparametersBase.supervisorModelName;
         this.timeScale = hyperparametersBase.timeScale;
@@ -41,7 +43,6 @@ public class HyperparametersBase : ISettings
 
     public HyperparametersBase() { }
 }
-
 
 
 [Serializable]
@@ -63,7 +64,6 @@ public class HyperparametersV0 : HyperparametersBase
 }
 
 
-
 [Serializable]
 public class Hyperparameters : HyperparametersBase
 {
@@ -78,19 +78,45 @@ public class Hyperparameters : HyperparametersBase
     public Hyperparameters(HyperparametersBase source) : base(source) { }
 }
 
+
 /// <summary>
 /// Contains settings that should only be allowed when loaded in the editor but not for evaluation or training.
 /// </summary>
 [Serializable]
-public class ExperimentSettings : ISettings
+public class ExperimentSettingsBase : ISettings
 {
     public int version { get; set; }
+    public bool? loadDefaultValuesForMissingProperties { get; set; } = true;
     public bool? gameMode;
-    public bool? aMSSupport;
     public bool? multiScreen;
     public int? startCountdownAt;
 
+    public ExperimentSettingsBase() { }
+
+    public ExperimentSettingsBase(ExperimentSettingsBase experimentSettingsBase)
+    {
+        this.gameMode = experimentSettingsBase.gameMode;
+        this.multiScreen = experimentSettingsBase.multiScreen;
+        this.startCountdownAt = experimentSettingsBase.startCountdownAt;
+    }
+}
+
+
+[Serializable]
+public class ExperimentSettingsV0 : ExperimentSettingsBase
+{
+    public string mode;
+
+    public ExperimentSettingsV0() { }
+}
+
+
+[Serializable]
+public class ExperimentSettings : ExperimentSettingsBase
+{
     public ExperimentSettings() { }
+
+    public ExperimentSettings(ExperimentSettingsBase source) : base(source) { }
 }
 
 
@@ -98,6 +124,8 @@ public class ExperimentSettings : ISettings
 public class JsonSettings : ISettings
 {
     public int version { get; set; }
+    public bool? loadDefaultValuesForMissingProperties { get; set; } = true;
+
     public Type type;
     public Dictionary<string, string> members;
 
@@ -129,6 +157,8 @@ public class JsonAgentSettings : JsonSettings, IAgentSettings
 public class PerformanceMeasurementSettings : ISettings
 {
     public int version { get; set; }
+    public bool? loadDefaultValuesForMissingProperties { get; set; } = true;
+    public bool? measurePerformance;
     public int? maxNumberEpisodes;
     public int? minimumScoreForMeasurement;
     public string fileNameForScores;
@@ -138,10 +168,10 @@ public class PerformanceMeasurementSettings : ISettings
 }
 
 
-
 public class SupervisorSettingsBase : IAgentSettings
 {
     public int version { get; set; }
+    public bool? loadDefaultValuesForMissingProperties { get; set; } = true;
     public string mode;
     public bool? randomSupervisor;
     public string supervisorChoice;
@@ -185,7 +215,6 @@ public class SupervisorSettingsBase : IAgentSettings
         this.baseClassName = "SupervisorAgent";
     }
 }
-
 
 
 [Serializable]
@@ -233,10 +262,10 @@ public class SupervisorSettings : SupervisorSettingsBase
 }
 
 
-
 public class BalancingTaskSettings : IAgentSettings
 {
     public int version { get; set; }
+    public bool? loadDefaultValuesForMissingProperties { get; set; } = true;
     public float? globalDrag;
     public bool? useNegativeDragDifficulty;
     public int? ballAgentDifficulty;
@@ -278,17 +307,17 @@ public class BalancingTaskSettings : IAgentSettings
 }
 
 
-
 [Serializable]
 public class Ball3DAgentHumanCognitionSettings : ISettings
 {
     public int version { get; set; }
+    public bool? loadDefaultValuesForMissingProperties { get; set; } = true;
     public int? numberOfBins;
     public bool? showBeliefState;
     public int? numberOfSamples;
     public double? sigma;
     public double? sigmaMean;
-    public float? updatePeriode;
+    public float? updatePeriod;
     public double? observationProbability;
     public double? constantReactionTime;
     public float? oldDistributionPersistenceTime;
@@ -304,14 +333,13 @@ public class Ball3DAgentHumanCognitionSettings : ISettings
         this.numberOfSamples = ball3DAgentHumanCognitionSettings.numberOfSamples;
         this.sigma = ball3DAgentHumanCognitionSettings.sigma;
         this.sigmaMean = ball3DAgentHumanCognitionSettings.sigmaMean;
-        this.updatePeriode = ball3DAgentHumanCognitionSettings.updatePeriode;
+        this.updatePeriod = ball3DAgentHumanCognitionSettings.updatePeriod;
         this.observationProbability = ball3DAgentHumanCognitionSettings.observationProbability;
         this.constantReactionTime = ball3DAgentHumanCognitionSettings.constantReactionTime;
         this.oldDistributionPersistenceTime = ball3DAgentHumanCognitionSettings.oldDistributionPersistenceTime;
         this.fullVision = ball3DAgentHumanCognitionSettings.fullVision;
     }
 }
-
 
 
 public class Ball3DAgentHumanCognitionSettingsV0 : Ball3DAgentHumanCognitionSettings
@@ -324,12 +352,11 @@ public class Ball3DAgentHumanCognitionSettingsV0 : Ball3DAgentHumanCognitionSett
 }
 
 
-
 [Serializable]
-public class BehavioralDataCollectionSettings : ISettings
+public class BehavioralDataCollectionSettingsBase : ISettings
 {
     public int version { get; set; }
-    public bool? measurePerformance;
+    public bool? loadDefaultValuesForMissingProperties { get; set; } = true;
     public bool? collectDataForComparison;
     public bool? updateExistingModelBehavior;
     public bool? isRawDataCollected;
@@ -337,14 +364,47 @@ public class BehavioralDataCollectionSettings : ISettings
     public int? comparisonTimeLimit;
     public int? maxNumberOfActions;
     public string fileNameForBehavioralData;
-    public int? numberOfAreaBins_BehavioralData;
-    public int? numberOfBallVelocityBinsPerAxis_BehavioralData;
     public int? numberOfAngleBinsPerAxis;
-    public int? numberOfDistanceBins;
     public int? numberOfDistanceBins_velocity;
     public int? numberOfDistanceBins_angle;
     public int? numberOfActionBinsPerAxis;
     public int? numberOfTimeBins;  //is ignored if supervisor is not random agent
+
+    public BehavioralDataCollectionSettingsBase() { }
+
+    public BehavioralDataCollectionSettingsBase(BehavioralDataCollectionSettingsBase behavioralDataCollectionSettingsBase)
+    {
+        this.collectDataForComparison = behavioralDataCollectionSettingsBase.collectDataForComparison;
+        this.updateExistingModelBehavior = behavioralDataCollectionSettingsBase.updateExistingModelBehavior;
+        this.isRawDataCollected = behavioralDataCollectionSettingsBase.isRawDataCollected;
+        this.comparisonFileName = behavioralDataCollectionSettingsBase.comparisonFileName;
+        this.comparisonTimeLimit = behavioralDataCollectionSettingsBase.comparisonTimeLimit;
+        this.maxNumberOfActions = behavioralDataCollectionSettingsBase.maxNumberOfActions;
+        this.fileNameForBehavioralData = behavioralDataCollectionSettingsBase.fileNameForBehavioralData;
+        this.numberOfAngleBinsPerAxis = behavioralDataCollectionSettingsBase.numberOfAngleBinsPerAxis;
+        this.numberOfDistanceBins_velocity = behavioralDataCollectionSettingsBase.numberOfDistanceBins_velocity;
+        this.numberOfDistanceBins_angle = behavioralDataCollectionSettingsBase.numberOfDistanceBins_angle;
+        this.numberOfActionBinsPerAxis = behavioralDataCollectionSettingsBase.numberOfActionBinsPerAxis;
+        this.numberOfTimeBins = behavioralDataCollectionSettingsBase.numberOfTimeBins;
+    }
+}
+
+[Serializable]
+public class BehavioralDataCollectionSettingsV0 : BehavioralDataCollectionSettingsBase
+{
+    public int? numberOfDistanceBins;
+    public int? numberOfBallVelocityBinsPerAxis_BehavioralData;
+    public int? numberOfAreaBins_BehavioralData;
+}
+
+[Serializable]
+public class BehavioralDataCollectionSettings : BehavioralDataCollectionSettingsBase
+{
+    public int? numberOfDistanceBins_ballPosition;
+    public int? numberOfBallVelocityBinsPerAxis;
+    public int? numberOfAreaBins;
+
+    public BehavioralDataCollectionSettings(BehavioralDataCollectionSettingsBase source) : base(source) { }
 
     public BehavioralDataCollectionSettings() { }
 }

@@ -43,8 +43,19 @@
 		"observationProbability": 0.5
 	},
 	"drivingAgentHumanCognition": {
-		"updatePeriod": 0.1,
-		"sigmaMean": 0.23,
+		"BelievableObjectConfig": {
+			"updatePeriod": 0.1,
+			"numberOfSamples": 10,
+			"sigma": 0.2,
+			"sigmaMean": 0.23,
+			"sigmaMeanDecayFactor": 0.9,
+			"observationProbability": 0.1,
+			"numberOfBins": 100,
+			"rangeMax": 6.5,
+			"rangeMin": -6.5,
+			"UseSampleVelocity": true,
+			"UseEstimatedVelocity": false
+		},
 		"decisionPeriod": 4
 	},
 	"supervisorAgent": {
@@ -53,7 +64,7 @@
 	"ball3DAgentHumanCognitionSettings": {
 		"version": 2,
 		"sigmaMean": 0.11,
-		"updatePeriode": 0.22,
+		"updatePeriod": 0.22,
 		"observationProbability": 0.123,
 		"constantReactionTime": 0.5,
 		"oldDistributionPersistenceTime": 0.45,

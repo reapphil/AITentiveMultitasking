@@ -3,6 +3,7 @@ using Supervisor;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Data.SqlTypes;
 using System.Globalization;
 using System.Linq;
 using System.Reflection;
@@ -12,7 +13,25 @@ using Component = UnityEngine.Component;
 
 public static class ProjectSettingsMapper
 {
-    public static void JsonSettingsToProjectSettings(JsonSettings settings, IProjectSettings projectSettings)
+    /// <summary>
+    /// Contains settings whose explicitly assigned values must be preserved and therefore must not be overwritten by default values when subsequent configurations are loaded.
+    /// </summary>
+    public static Dictionary<Type, List<string>> DefaultExclusions {  get; set; }
+
+
+    /// <summary>
+    /// Assigns JSON configuration values to the corresponding components.
+    /// </summary>
+    /// <param name="settings">The JSON configuration settings.</param>
+    /// <param name="projectSettings"></param>
+    /// <param name="restrictions">
+    /// Specifies the component types that must not be modified.
+    /// For example, <c>GetManagedComponentsFor</c> may return all child classes of <c>SupervisorAgent</c>,
+    /// which would cause default values to be assigned to inactive supervisors as well.
+    /// By restricting the operation to the active <c>SupervisorAgent</c>, only that component is updated,
+    /// while all other supervisors remain unchanged.
+    /// </param>
+    public static void JsonSettingsToProjectSettings(JsonSettings settings, IProjectSettings projectSettings, Dictionary<Type, Type> restrictions = null)
     {
         List<Component> managedComponents = projectSettings.GetManagedComponentsFor(settings.type);
 
@@ -26,39 +45,71 @@ public static class ProjectSettingsMapper
 
                 foreach (Component managedComponent in managedComponents)
                 {
-                    memberInfo.SetValue(managedComponent, result);
+                    if(restrictions == null || !restrictions.ContainsKey(settings.type) || restrictions[settings.type].IsInstanceOfType(managedComponent))
+                    {
+                        memberInfo.SetValue(managedComponent, result);
+
+                        if (DefaultExclusions.ContainsKey(settings.type))
+                        {
+                            DefaultExclusions[settings.type].Add(member.Key.ToLower());
+                        }
+                        else
+                        {
+                            DefaultExclusions.Add(settings.type, new() { member.Key.ToLower() });
+                        }
+                    }
                 }
             }
         }
     }
 
-    public static void HyperparametersToProjectSettings(Dictionary<Type, ISettings> settings, IProjectSettings projectSettings)
+    public static void LoadVisionAgentPrefabIntoProjectSettings(Type type, IProjectSettings projectSettings)
     {
-        Hyperparameters hyperparameters = (Hyperparameters)settings[typeof(Hyperparameters)];
-        PerformanceMeasurement performanceMeasurement = projectSettings.GetManagedComponentFor<PerformanceMeasurement>();
-        SupervisorSettings supervisorSettings = ((SupervisorSettings)settings[typeof(SupervisorSettings)]);
-        SupervisorAgent supervisorAgent = GetSupervisorAgent(projectSettings, supervisorSettings);
-        supervisorAgent.TimeScale = hyperparameters.timeScale != null ? hyperparameters.timeScale.GetValueOrDefault() : supervisorAgent.TimeScale;
-
-        if (hyperparameters.tasks.Length > 1)
+        if (type == null)
         {
-            supervisorAgent.FocusActiveTask = hyperparameters.focusActiveTask != null ? hyperparameters.focusActiveTask.GetValueOrDefault() : supervisorAgent.FocusActiveTask;
-            supervisorAgent.HideInactiveTasks = hyperparameters.hideInactiveTasks != null ? hyperparameters.hideInactiveTasks.GetValueOrDefault() : supervisorAgent.HideInactiveTasks;
+            return;
         }
 
-        performanceMeasurement.IsAbcSimulation = hyperparameters.abcSimulation != null ? hyperparameters.abcSimulation.GetValueOrDefault() : performanceMeasurement.IsAbcSimulation;
+        projectSettings.VisionAgentType = type;
+        projectSettings.VisionAgentPrefab = GetPrefabForNameSpace(type.FullName);
+    }
 
-        VisualTaskQueueChoice.TryParse(hyperparameters.visualTaskQueueChoice, out VisualTaskQueueChoice visualTaskQueueChoice);
-        projectSettings.VisualTaskQueueChoice = hyperparameters.visualTaskQueueChoice != null ? visualTaskQueueChoice : projectSettings.VisualTaskQueueChoice;
-        projectSettings.UseAttentionTimer = hyperparameters.useAttentionTimer != null ? hyperparameters.useAttentionTimer.GetValueOrDefault() : projectSettings.UseAttentionTimer;
-        projectSettings.UseVisibilityTimer = hyperparameters.useVisibilityTimer != null ? hyperparameters.useVisibilityTimer.GetValueOrDefault() : projectSettings.UseVisibilityTimer;
+    public static void BasicSettingsToProjectSettings(Dictionary<Type, ISettings> settings, IProjectSettings projectSettings)
+    {
+        Hyperparameters hyperparameters = (Hyperparameters)settings[typeof(Hyperparameters)];
+        bool useDefault = hyperparameters.loadDefaultValuesForMissingProperties.GetValueOrDefault();
+
+        hyperparameters.visualTaskQueueChoice.TryParseEnum(out VisualTaskQueueChoice visualTaskQueueChoice);
+        projectSettings.VisualTaskQueueChoice = hyperparameters.visualTaskQueueChoice != null ? visualTaskQueueChoice : (useDefault ? default : projectSettings.VisualTaskQueueChoice);
+        projectSettings.UseAttentionTimer = hyperparameters.useAttentionTimer ?? (useDefault ? default : projectSettings.UseAttentionTimer);
+        projectSettings.UseVisibilityTimer = hyperparameters.useVisibilityTimer ?? (useDefault ? default : projectSettings.UseVisibilityTimer);
+
         projectSettings.TasksGameObjects = GetPrefabs(hyperparameters.tasks);
-        projectSettings.GetManagedComponentFor<BehaviorMeasurementBehavior>().SaveBehavioralData = hyperparameters.saveBehavioralData != null ? hyperparameters.saveBehavioralData.GetValueOrDefault() : projectSettings.GetManagedComponentFor<BehaviorMeasurementBehavior>().SaveBehavioralData;
-
         projectSettings.VisionAgentChoice = GetVisonAgentChoice(hyperparameters);
         projectSettings.UseVisionAgentPerTask = hyperparameters.useVisionAgentPerTask.GetValueOrDefault();
         projectSettings.UseConstantAspectRatio = hyperparameters.useConstantAspectRatio.GetValueOrDefault();
-        projectSettings.HeuristicModeForVisionAgent = hyperparameters.heuristicModeForVisionAgent != null ? hyperparameters.heuristicModeForVisionAgent.GetValueOrDefault() : projectSettings.HeuristicModeForVisionAgent;
+        projectSettings.HeuristicModeForVisionAgent = hyperparameters.heuristicModeForVisionAgent ?? false; //If not specified, `ProjectSettings` uses its default logic to determine the `BehaviorType`. This applies only when `heuristicModeForVisionAgent` is set to `false`. 
+    }
+
+    public static void HyperparametersToProjectSettings(Dictionary<Type, ISettings> settings, IProjectSettings projectSettings)
+    {
+        Hyperparameters hyperparameters = (Hyperparameters)settings[typeof(Hyperparameters)];
+        bool useDefault = hyperparameters.loadDefaultValuesForMissingProperties.GetValueOrDefault();
+        PerformanceMeasurement performanceMeasurement = projectSettings.GetManagedComponentFor<PerformanceMeasurement>();
+        SupervisorSettings supervisorSettings = ((SupervisorSettings)settings[typeof(SupervisorSettings)]);
+        SupervisorAgent supervisorAgent = GetSupervisorAgent(projectSettings, supervisorSettings);
+        supervisorAgent.TimeScale = hyperparameters.timeScale ?? (useDefault ? 1 : supervisorAgent.TimeScale);
+        supervisorAgent.DifficultyIncrementInterval = 1;
+
+        if (hyperparameters.tasks.Length > 1)
+        {
+            supervisorAgent.FocusActiveTask = hyperparameters.focusActiveTask ?? (useDefault ? default : supervisorAgent.FocusActiveTask);
+            supervisorAgent.HideInactiveTasks = hyperparameters.hideInactiveTasks ?? (useDefault ? default : supervisorAgent.HideInactiveTasks);
+        }
+
+        performanceMeasurement.IsAbcSimulation = hyperparameters.abcSimulation ?? (useDefault ? default : performanceMeasurement.IsAbcSimulation);
+
+        projectSettings.GetManagedComponentFor<BehaviorMeasurementBehavior>().SaveBehavioralData = hyperparameters.saveBehavioralData ?? (useDefault ? default : projectSettings.GetManagedComponentFor<BehaviorMeasurementBehavior>().SaveBehavioralData);
 
         AssignValuesToTasks(hyperparameters, projectSettings);
     }
@@ -67,49 +118,34 @@ public static class ProjectSettingsMapper
     {
         //must be called separately, otherwise the SupervisorAgent (which is updated based on SupervisorChoice.Set) would not be updated according to the supervisorSettings.
         projectSettings.SupervisorChoice = GetSupervisorChoice(supervisorSettings);
-        if (experimentSettings != null && !experimentSettings.aMSSupport.GetValueOrDefault()) projectSettings.SupervisorChoice = SupervisorChoice.NoSupport;
-        
+
         SupervisorAgent supervisorAgent = GetSupervisorAgent(projectSettings, supervisorSettings);
 
-        projectSettings.Mode = supervisorAgent.Mode = GetSupervisorMode(supervisorSettings) != null ? GetSupervisorMode(supervisorSettings).GetValueOrDefault() : supervisorAgent.Mode;
-        if (projectSettings.SupervisorChoice == SupervisorChoice.SupervisorAgentRandom) ((SupervisorAgentRandom)supervisorAgent).DecisionRequestIntervalRangeInSeconds = supervisorSettings.decisionRequestIntervalRangeInSeconds != null ? supervisorSettings.decisionRequestIntervalRangeInSeconds.GetValueOrDefault() : ((SupervisorAgentRandom)supervisorAgent).DecisionRequestIntervalRangeInSeconds;
-        supervisorAgent.DecisionRequestIntervalInSeconds = supervisorSettings.decisionRequestIntervalInSeconds != null ? supervisorSettings.decisionRequestIntervalInSeconds.GetValueOrDefault() : supervisorAgent.DecisionRequestIntervalInSeconds;
-        supervisorAgent.DifficultyIncrementInterval = supervisorSettings.difficultyIncrementInterval != null ? supervisorSettings.difficultyIncrementInterval.GetValueOrDefault() : supervisorAgent.DifficultyIncrementInterval;
-        supervisorAgent.SetConstantDecisionRequestInterval = supervisorSettings.setConstantDecisionRequestInterval != null ? supervisorSettings.setConstantDecisionRequestInterval.GetValueOrDefault() : supervisorAgent.FocusActiveTask;
-        supervisorAgent.DecisionPeriod = supervisorSettings.decisionPeriod != null ? supervisorSettings.decisionPeriod.GetValueOrDefault() : supervisorAgent.DecisionPeriod;
-        supervisorAgent.AdvanceNoticeInSeconds = supervisorSettings.advanceNoticeInSeconds != null ? supervisorSettings.advanceNoticeInSeconds.GetValueOrDefault() : supervisorAgent.AdvanceNoticeInSeconds;
-        supervisorAgent.VectorObservationSize = supervisorSettings.vectorObservationSize != null ? supervisorSettings.vectorObservationSize.GetValueOrDefault() : supervisorAgent.VectorObservationSize;
+        projectSettings.Mode = supervisorAgent.Mode = GetSupervisorMode(supervisorSettings) ?? supervisorAgent.Mode;
+
+        Assign(supervisorAgent, supervisorSettings, supervisorSettings.loadDefaultValuesForMissingProperties.GetValueOrDefault());
+
+        if (projectSettings.SupervisorChoice == SupervisorChoice.SupervisorAgentRandom) ((SupervisorAgentRandom)supervisorAgent).DecisionRequestIntervalRangeInSeconds = supervisorSettings.decisionRequestIntervalRangeInSeconds ?? ((SupervisorAgentRandom)supervisorAgent).DecisionRequestIntervalRangeInSeconds;
     }
 
     public static void BalancingTaskSettingsToProjectSettings(BalancingTaskSettings balancingTaskSettings, IProjectSettings projectSettings)
     {
-        BallAgent ballagent = projectSettings.GetManagedComponentFor<BallAgent>();
+        List<Type> types = AppDomain.CurrentDomain
+            .GetAssemblies()
+            .SelectMany(a => a.GetTypes())
+            .Where(t => t.Name == "BallAgent")
+            .ToList();
 
-        ballagent.GlobalDrag = balancingTaskSettings.globalDrag != null ? balancingTaskSettings.globalDrag.GetValueOrDefault() : ballagent.GlobalDrag;
-        ballagent.UseNegativeDragDifficulty = balancingTaskSettings.useNegativeDragDifficulty != null ? balancingTaskSettings.useNegativeDragDifficulty.GetValueOrDefault() : ballagent.UseNegativeDragDifficulty;
-        ballagent.BallAgentDifficulty = balancingTaskSettings.ballAgentDifficulty != null ? balancingTaskSettings.ballAgentDifficulty.GetValueOrDefault() : ballagent.BallAgentDifficulty;
-        ballagent.BallAgentDifficultyDivisionFactor = balancingTaskSettings.ballAgentDifficultyDivisionFactor != null ? balancingTaskSettings.ballAgentDifficultyDivisionFactor.GetValueOrDefault() : ballagent.BallAgentDifficultyDivisionFactor;
-        ballagent.BallStartingRadius = balancingTaskSettings.ballStartingRadius != null ? balancingTaskSettings.ballStartingRadius.GetValueOrDefault() : ballagent.BallStartingRadius;
-        ballagent.ResetSpeed = balancingTaskSettings.resetSpeed != null ? balancingTaskSettings.resetSpeed.GetValueOrDefault() : ballagent.ResetSpeed;
-        ballagent.ResetPlatformToIdentity = balancingTaskSettings.resetPlatformToIdentity != null ? balancingTaskSettings.resetPlatformToIdentity.GetValueOrDefault() : ballagent.ResetPlatformToIdentity;
-        ballagent.DecisionPeriod = balancingTaskSettings.decisionPeriod != null ? balancingTaskSettings.decisionPeriod.GetValueOrDefault() : ballagent.DecisionPeriod;
-        ballagent.IsTerminatingTask = balancingTaskSettings.isTerminatingTask != null ? balancingTaskSettings.isTerminatingTask.GetValueOrDefault() : ballagent.IsTerminatingTask;
+        IBallAgent ballagent = (IBallAgent)projectSettings.GetManagedComponentFor(types.First(), types);
+        Assign(ballagent, balancingTaskSettings, balancingTaskSettings.loadDefaultValuesForMissingProperties.GetValueOrDefault());
+
+        ballagent.IsTerminatingTask = balancingTaskSettings.isTerminatingTask ?? true;
     }
 
     public static void Ball3DAgentHumanCognitionSettingsToProjectSettings(Ball3DAgentHumanCognitionSettings ball3DAgentHumanCognitionSettings, IProjectSettings projectSettings)
     {
         Ball3DAgentHumanCognition ball3DAgentHumanCognition = projectSettings.GetManagedComponentFor<Ball3DAgentHumanCognition>();
-
-        ball3DAgentHumanCognition.NumberOfBins = ball3DAgentHumanCognitionSettings.numberOfBins != null ? ball3DAgentHumanCognitionSettings.numberOfBins.GetValueOrDefault() : ball3DAgentHumanCognition.NumberOfBins;
-        ball3DAgentHumanCognition.ShowBeliefState = ball3DAgentHumanCognitionSettings.showBeliefState != null ? ball3DAgentHumanCognitionSettings.showBeliefState.GetValueOrDefault() : ball3DAgentHumanCognition.ShowBeliefState;
-        ball3DAgentHumanCognition.NumberOfSamples = ball3DAgentHumanCognitionSettings.numberOfSamples != null ? ball3DAgentHumanCognitionSettings.numberOfSamples.GetValueOrDefault() : ball3DAgentHumanCognition.NumberOfSamples;
-        ball3DAgentHumanCognition.Sigma = ball3DAgentHumanCognitionSettings.sigma != null ? ball3DAgentHumanCognitionSettings.sigma.GetValueOrDefault() : ball3DAgentHumanCognition.Sigma;
-        ball3DAgentHumanCognition.SigmaMean = ball3DAgentHumanCognitionSettings.sigmaMean != null ? ball3DAgentHumanCognitionSettings.sigmaMean.GetValueOrDefault() : ball3DAgentHumanCognition.SigmaMean;
-        ball3DAgentHumanCognition.UpdatePeriod = ball3DAgentHumanCognitionSettings.updatePeriode != null ? ball3DAgentHumanCognitionSettings.updatePeriode.GetValueOrDefault() : ball3DAgentHumanCognition.UpdatePeriod;
-        ball3DAgentHumanCognition.ObservationProbability = ball3DAgentHumanCognitionSettings.observationProbability != null ? ball3DAgentHumanCognitionSettings.observationProbability.GetValueOrDefault() : ball3DAgentHumanCognition.ObservationProbability;
-        ball3DAgentHumanCognition.ConstantReactionTime = ball3DAgentHumanCognitionSettings.constantReactionTime != null ? ball3DAgentHumanCognitionSettings.constantReactionTime.GetValueOrDefault() : ball3DAgentHumanCognition.ConstantReactionTime;
-        ball3DAgentHumanCognition.OldDistributionPersistenceTime = ball3DAgentHumanCognitionSettings.oldDistributionPersistenceTime != null ? ball3DAgentHumanCognitionSettings.oldDistributionPersistenceTime.GetValueOrDefault() : ball3DAgentHumanCognition.OldDistributionPersistenceTime;
-        ball3DAgentHumanCognition.FullVision = ball3DAgentHumanCognitionSettings.fullVision != null ? ball3DAgentHumanCognitionSettings.fullVision.GetValueOrDefault() : ball3DAgentHumanCognition.FullVision;
+        Assign(ball3DAgentHumanCognition, ball3DAgentHumanCognitionSettings, ball3DAgentHumanCognitionSettings.loadDefaultValuesForMissingProperties.GetValueOrDefault());
     }
 
     public static void BehavioralDataCollectionSettingsToProjectSettings(BehavioralDataCollectionSettings behavioralDataCollectionSettings, IProjectSettings projectSettings, MeasurementSettings measurementSettings)
@@ -117,22 +153,14 @@ public static class ProjectSettingsMapper
         BehaviorMeasurementBehavior balancingTaskBehaviourMeasurement = projectSettings.GetManagedComponentFor<BehaviorMeasurementBehavior>();
         PerformanceMeasurement performanceMeasurement = projectSettings.GetManagedComponentFor<PerformanceMeasurement>();
 
-        performanceMeasurement.MeasurePerformance = behavioralDataCollectionSettings.measurePerformance != null ? behavioralDataCollectionSettings.measurePerformance.GetValueOrDefault() : performanceMeasurement.MeasurePerformance;
-        balancingTaskBehaviourMeasurement.NumberOfTimeBins = behavioralDataCollectionSettings.numberOfTimeBins != null ? behavioralDataCollectionSettings.numberOfTimeBins.GetValueOrDefault() : balancingTaskBehaviourMeasurement.NumberOfTimeBins;
-        balancingTaskBehaviourMeasurement.FileNameForBehavioralData = behavioralDataCollectionSettings.fileNameForBehavioralData != null ? behavioralDataCollectionSettings.fileNameForBehavioralData : balancingTaskBehaviourMeasurement.FileNameForBehavioralData;
-        balancingTaskBehaviourMeasurement.UpdateExistingModelBehavior = behavioralDataCollectionSettings.updateExistingModelBehavior != null ? behavioralDataCollectionSettings.updateExistingModelBehavior.GetValueOrDefault() : balancingTaskBehaviourMeasurement.UpdateExistingModelBehavior;
-        balancingTaskBehaviourMeasurement.IsRawDataCollected = behavioralDataCollectionSettings.isRawDataCollected != null ? behavioralDataCollectionSettings.isRawDataCollected.GetValueOrDefault() : balancingTaskBehaviourMeasurement.IsRawDataCollected;
-        balancingTaskBehaviourMeasurement.MaxNumberOfActions = behavioralDataCollectionSettings.maxNumberOfActions != null ? behavioralDataCollectionSettings.maxNumberOfActions.GetValueOrDefault() : balancingTaskBehaviourMeasurement.MaxNumberOfActions;
+        Assign(performanceMeasurement, behavioralDataCollectionSettings, behavioralDataCollectionSettings.loadDefaultValuesForMissingProperties.GetValueOrDefault());
+        Assign(balancingTaskBehaviourMeasurement, behavioralDataCollectionSettings, behavioralDataCollectionSettings.loadDefaultValuesForMissingProperties.GetValueOrDefault());
 
         Ball3DAgentStateInformation ballStateInformation = (Ball3DAgentStateInformation)MeasurementSettings.Data[typeof(Ball3DAgentStateInformation)];
 
-        ballStateInformation.NumberOfAreaBinsPerDirection = behavioralDataCollectionSettings.numberOfAreaBins_BehavioralData == null ? ballStateInformation.NumberOfAreaBinsPerDirection : Math.Sqrt(behavioralDataCollectionSettings.numberOfAreaBins_BehavioralData.GetValueOrDefault()) % 1 == 0 ? ((int)Math.Sqrt(behavioralDataCollectionSettings.numberOfAreaBins_BehavioralData.GetValueOrDefault())) : ((int)Math.Sqrt(behavioralDataCollectionSettings.numberOfAreaBins_BehavioralData.GetValueOrDefault())) + 1;
-        ballStateInformation.NumberOfBallVelocityBinsPerAxis = behavioralDataCollectionSettings.numberOfBallVelocityBinsPerAxis_BehavioralData != null ? behavioralDataCollectionSettings.numberOfBallVelocityBinsPerAxis_BehavioralData.GetValueOrDefault() : ballStateInformation.NumberOfBallVelocityBinsPerAxis;
-        ballStateInformation.NumberOfAngleBinsPerAxis = behavioralDataCollectionSettings.numberOfAngleBinsPerAxis != null ? behavioralDataCollectionSettings.numberOfAngleBinsPerAxis.GetValueOrDefault() : ballStateInformation.NumberOfAngleBinsPerAxis;
-        ballStateInformation.NumberOfDistanceBins_ballPosition = behavioralDataCollectionSettings.numberOfDistanceBins != null ? behavioralDataCollectionSettings.numberOfDistanceBins.GetValueOrDefault() : ballStateInformation.NumberOfDistanceBins_ballPosition;
-        ballStateInformation.NumberOfDistanceBins_velocity = behavioralDataCollectionSettings.numberOfDistanceBins_velocity != null ? behavioralDataCollectionSettings.numberOfDistanceBins_velocity.GetValueOrDefault() : ballStateInformation.NumberOfDistanceBins_velocity;
-        ballStateInformation.NumberOfActionBinsPerAxis = behavioralDataCollectionSettings.numberOfActionBinsPerAxis != null ? behavioralDataCollectionSettings.numberOfActionBinsPerAxis.GetValueOrDefault() : ballStateInformation.NumberOfActionBinsPerAxis;
-        ballStateInformation.NumberOfDistanceBins_angle = behavioralDataCollectionSettings.numberOfDistanceBins_angle != null ? behavioralDataCollectionSettings.numberOfDistanceBins_angle.GetValueOrDefault() : ballStateInformation.NumberOfDistanceBins_angle;
+        Assign(ballStateInformation, behavioralDataCollectionSettings, behavioralDataCollectionSettings.loadDefaultValuesForMissingProperties.GetValueOrDefault());
+
+        ballStateInformation.NumberOfAreaBinsPerDirection = behavioralDataCollectionSettings.numberOfAreaBins == null ? ballStateInformation.NumberOfAreaBinsPerDirection : Math.Sqrt(behavioralDataCollectionSettings.numberOfAreaBins.GetValueOrDefault()) % 1 == 0 ? ((int)Math.Sqrt(behavioralDataCollectionSettings.numberOfAreaBins.GetValueOrDefault())) : ((int)Math.Sqrt(behavioralDataCollectionSettings.numberOfAreaBins.GetValueOrDefault())) + 1;
 
         measurementSettings.WriteSettingsToDisk();
     }
@@ -141,9 +169,7 @@ public static class ProjectSettingsMapper
     {
         PerformanceMeasurement performanceMeasurement = projectSettings.GetManagedComponentFor<PerformanceMeasurement>();
 
-        performanceMeasurement.MeasurePerformance = true;
-        performanceMeasurement.MaxNumberEpisodes = performanceMeasurementSettings.maxNumberEpisodes != null ? performanceMeasurementSettings.maxNumberEpisodes.GetValueOrDefault() : performanceMeasurement.MaxNumberEpisodes;
-        performanceMeasurement.MinimumDurationForMeasurement = performanceMeasurementSettings.minimumScoreForMeasurement != null ? performanceMeasurementSettings.minimumScoreForMeasurement.GetValueOrDefault() : performanceMeasurement.MinimumDurationForMeasurement;
+        Assign(performanceMeasurement, performanceMeasurementSettings, performanceMeasurementSettings.loadDefaultValuesForMissingProperties.GetValueOrDefault());
         performanceMeasurement.FileNameForScores = performanceMeasurementSettings.fileNameForScores;
         performanceMeasurement.PlayerName = performanceMeasurementSettings.playerName;
     }
@@ -153,7 +179,7 @@ public static class ProjectSettingsMapper
         SupervisorAgent supervisorAgent = GetSupervisorAgent(projectSettings, supervisorSettings);
         projectSettings.GameMode = experimentSettings.gameMode.GetValueOrDefault();
         projectSettings.MultiScreen = experimentSettings.multiScreen.GetValueOrDefault();
-        supervisorAgent.StartCountdownAt = experimentSettings.startCountdownAt != null ? experimentSettings.startCountdownAt.GetValueOrDefault() : supervisorAgent.StartCountdownAt;
+        supervisorAgent.StartCountdownAt = experimentSettings.startCountdownAt ?? supervisorAgent.StartCountdownAt;
     }
 
 
@@ -167,6 +193,30 @@ public static class ProjectSettingsMapper
         }
 
         return taskGameObjects;
+    }
+
+    private static GameObject GetPrefabForNameSpace(string fullName)
+    {
+        if (string.IsNullOrWhiteSpace(fullName))
+            return null;
+
+        var prefabs = Resources.LoadAll<GameObject>("");
+
+        foreach (var prefab in prefabs)
+        {
+            var components = prefab.GetComponentsInChildren<MonoBehaviour>(true);
+
+            foreach (var component in components)
+            {
+                if (component == null)
+                    continue; // Missing script reference
+
+                if (component.GetType().FullName == fullName)
+                    return prefab;
+            }
+        }
+
+        return null;
     }
 
     private static SupervisorAgent GetSupervisorAgent(IProjectSettings projectSettings, SupervisorSettings supervisorSettings)
@@ -196,7 +246,7 @@ public static class ProjectSettingsMapper
         }
         else if (supervisorSettings.supervisorChoice != null)
         {
-            SupervisorChoice.TryParse(supervisorSettings.supervisorChoice, out SupervisorChoice supervisorChoice);
+            supervisorSettings.supervisorChoice.TryParseEnum(out SupervisorChoice supervisorChoice);
             return supervisorChoice;
         }
         else
@@ -209,7 +259,7 @@ public static class ProjectSettingsMapper
     {
         if (hyperparameters.visionAgentChoice != null)
         {
-            VisionAgentChoice.TryParse(hyperparameters.visionAgentChoice, out VisionAgentChoice visionAgentChoice);
+            hyperparameters.visionAgentChoice.TryParseEnum(out VisionAgentChoice visionAgentChoice);
             return visionAgentChoice;
         }
         else
@@ -222,9 +272,9 @@ public static class ProjectSettingsMapper
     {
         if (supervisorSettings.mode != null)
         {
-            if (!Supervisor.Mode.TryParse(supervisorSettings.mode.FirstCharToUpper(), out Supervisor.Mode mode))
+            if (!supervisorSettings.mode.FirstCharToUpper().TryParseEnum(out Supervisor.Mode mode))
             {
-                Supervisor.Mode.TryParse("Supervisor." + supervisorSettings.mode.FirstCharToUpper(), out mode);
+                ("Supervisor." + supervisorSettings.mode.FirstCharToUpper()).TryParseEnum(out mode);
             }
             return mode;
         }
@@ -238,9 +288,9 @@ public static class ProjectSettingsMapper
         {
             if (task.GetType().GetInterfaces().Contains(typeof(ICRTask)))
             {
-                ((ICRTask)task).UseVisionAgent = hyperparameters.useFocusAgent != null ? hyperparameters.useFocusAgent.GetValueOrDefault() : ((ICRTask)task).UseVisionAgent;
+                ((ICRTask)task).UseVisionAgent = hyperparameters.useFocusAgent ?? ((ICRTask)task).UseVisionAgent;
             }
-            task.IsAutonomous = hyperparameters.autonomous != null ? hyperparameters.autonomous.GetValueOrDefault() : task.IsAutonomous;
+            task.IsAutonomous = hyperparameters.autonomous ?? task.IsAutonomous;
         }
     }
 
@@ -276,5 +326,26 @@ public static class ProjectSettingsMapper
     private static bool IsScriptableObject(Type type)
     {
         return typeof(ScriptableObject).IsAssignableFrom(type) && !type.IsAbstract;
+    }
+
+    private static void Assign(object assignee, object assigner, bool loadDefaultValuesForMissingProperties = false)
+    {
+        const BindingFlags bindingFlags = BindingFlags.Public | BindingFlags.Instance;
+        List<MemberInfo> assigneeMembers = assignee.GetType().GetMemberInfos(bindingFlags).ToList();
+
+        foreach (MemberInfo assigneeMember in assigneeMembers)
+        {
+            MemberInfo assignerMember = assigner.GetType().GetMemberInfo(assigneeMember.Name.FirstCharToLower(), bindingFlags) ?? assigner.GetType().GetMemberInfo(assigneeMember.Name.FirstCharToUpper(), bindingFlags);
+
+            if (assignerMember == null) continue;
+
+            object value = assignerMember.GetValue(assigner);
+            value ??= loadDefaultValuesForMissingProperties ? assigneeMember.GetDefaultValue() : assigneeMember.GetValue(assignee);
+
+            if (!Equals(value, assigneeMember.GetDefaultValue()) || !DefaultExclusions.ContainsKey(assignee.GetType()) || !DefaultExclusions[assignee.GetType()].Contains(assigneeMember.Name.ToLower()))
+            {
+                assigneeMember.SetValue(assignee, value);
+            }
+        }
     }
 }

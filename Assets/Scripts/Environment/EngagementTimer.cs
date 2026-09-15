@@ -30,7 +30,7 @@ public abstract class EngagementTimer : MonoBehaviour
     public float OffScreenDurationsMax { get; set; } = 1000;
 
     [field: SerializeField]
-    public List<VisionAgent> VisionAgents;
+    public List<IVisionAgent> VisionAgents;
 
 
     [field: SerializeField]

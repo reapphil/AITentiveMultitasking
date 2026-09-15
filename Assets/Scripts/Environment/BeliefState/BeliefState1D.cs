@@ -39,9 +39,14 @@ public class BeliefState1D
         InitializeProbabilityDistribution(trueState);
     }
 
+    public void ResetProbabilityDistribution(float trueState)
+    {
+        InitializeProbabilityDistribution(trueState);
+    }
+
     public void InitializeProbabilityDistribution(float trueState)
     {
-        ProbabilityDistribution = new double[_numberOfBins];
+        ProbabilityDistribution = ProbabilityDistribution ?? (new double[_numberOfBins]);
 
         for (int i = 0; i < _numberOfBins; i++)
         {

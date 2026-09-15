@@ -98,7 +98,7 @@ public class ProjectSettingsInspector : Editor
 
     private void ReloadFields()
     {
-        _fields = ProjectManager.GetAttributeFieldsForProject<ProjectAssignAttribute>();
+        _fields = AttributeUtil.GetAttributeFieldsForProject<ProjectAssignAttribute>();
 
         //Explicit call necessary since GetAttributeFieldsForProject returns the objects in the project hierarchy which are destroyed when updating
         //the project settings. In contrast to that GetProjectAssignFieldsForTasks returns the fields of the tasks of the prefab objects.
@@ -151,14 +151,18 @@ public class ProjectSettingsInspector : Editor
                 int previousIndentLevel = EditorGUI.indentLevel;
                 EditorGUI.indentLevel++;
 
-                AddHeaderToInspector(entry.Item2);
-
                 ProjectAssignAttribute projectAssignAttribute = (ProjectAssignAttribute)Attribute.GetCustomAttribute(entry.Item2, typeof(ProjectAssignAttribute));
-                HiddenAttribute hidesAttribute = (HiddenAttribute)Attribute.GetCustomAttribute(entry.Item2, typeof(HiddenAttribute));
 
-                if (!projectAssignAttribute.Hide && !HideField(hidesAttribute))
+                if (projectAssignAttribute.ShowForType == null || projectAssignAttribute.ShowForType.IsAssignableFrom(entry.Item1.GetType()))
                 {
-                    AddFieldToInspector(entry);
+                    AddHeaderToInspector(entry.Item2);
+
+                    HiddenAttribute hidesAttribute = (HiddenAttribute)Attribute.GetCustomAttribute(entry.Item2, typeof(HiddenAttribute));
+
+                    if (!projectAssignAttribute.Hide && !HideField(hidesAttribute))
+                    {
+                        AddFieldToInspector(entry);
+                    }
                 }
 
                 EditorGUI.indentLevel = previousIndentLevel;
@@ -234,6 +238,10 @@ public class ProjectSettingsInspector : Editor
             var type when type == typeof(float) => EditorGUILayout.FloatField(label: content, entry.Item2.GetValue(entry.Item1) is float @flt ? @flt : 0f),
             var type when type == typeof(double) => EditorGUILayout.DoubleField(label: content, entry.Item2.GetValue(entry.Item1) is double @double ? @double : 0f),
             var type when type == typeof(bool) => EditorGUILayout.Toggle(label: content, entry.Item2.GetValue(entry.Item1) is bool @bool ? @bool : false),
+            var type when type == typeof(Vector2) => EditorGUILayout.Vector2Field(label: content, entry.Item2.GetValue(entry.Item1) is Vector2 @vector2 ? @vector2 : Vector2.zero),
+            var type when type == typeof(Vector3) => EditorGUILayout.Vector3Field(label: content, entry.Item2.GetValue(entry.Item1) is Vector3 @vector3 ? @vector3 : Vector3.zero),
+            var type when type == typeof(Vector2Int) => EditorGUILayout.Vector2IntField(label: content, entry.Item2.GetValue(entry.Item1) is Vector2Int @vector2 ? @vector2 : Vector2Int.zero),
+            var type when type == typeof(Vector3Int) => EditorGUILayout.Vector3IntField(label: content, entry.Item2.GetValue(entry.Item1) is Vector3Int @vector2 ? @vector2 : Vector3Int.zero),
             var type when type.IsEnum => EditorGUILayout.EnumPopup(label: content, (Enum)entry.Item2.GetValue(entry.Item1)),
             var type when type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>) => DrawReorderableList(entry.Item1, entry.Item2, type),
             var type when IsCustomClass(type) => ClassFieldDropDownLayout(entry.Item1, entry.Item2, type),
@@ -508,8 +516,11 @@ public class ProjectSettingsInspector : Editor
     //setters for its fields which cannot be serialized.
     private void PersistProgrammaticChanges(ProjectSettings projectSettings)
     {
-        Agent[] agents = projectSettings.Agents;
-        agents = agents.Concat(projectSettings.VisionAgents).ToArray();
+        Agent[] agents = projectSettings.Agents
+        .Concat(projectSettings.VisionAgents.Select(x =>
+            x as Agent ?? throw new InvalidOperationException(
+                $"{x.GetType().FullName} implements IVisionAgent but does not inherit from Agent.")))
+        .ToArray();
 
         Supervisor.SupervisorAgent supervisorAgent2 = projectSettings.SupervisorAgent;
 

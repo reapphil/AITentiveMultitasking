@@ -1,3 +1,4 @@
+using Newtonsoft.Json;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -6,6 +7,7 @@ using System.Data;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Text;
 using UnityEngine;
 
 public class LogToFile : MonoBehaviour
@@ -35,27 +37,51 @@ public class LogToFile : MonoBehaviour
 
     public static void LogPropertiesFieldsOfObject(object obj)
     {
-        BindingFlags bindingFlags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
+        const BindingFlags bindingFlags =
+            BindingFlags.Instance |
+            BindingFlags.Public |
+            BindingFlags.NonPublic |
+            BindingFlags.Static;
 
+        var str = new StringBuilder(
+            $"\nComponent {obj.GetType()} has the following parameters:\n");
+
+        AppendPropertiesFields(obj, bindingFlags, str, 1);
+
+        Debug.Log(str.ToString());
+    }
+
+    private static void AppendPropertiesFields(object obj, BindingFlags bindingFlags, StringBuilder str, int indentation)
+    {
         MemberInfo[] members = obj.GetType().GetMemberInfos(bindingFlags);
+        string indent = new string('\t', indentation);
 
-        string str = String.Format("\nComponent {0} has the following parameters:\n", obj.GetType());
-        foreach (var thisVar in members)
+        foreach (var member in members)
         {
             try
             {
-                if (thisVar.GetUnderlyingType() != typeof(char)) //chars are not correctly logged
-                {
-                    var value = thisVar.GetValue(obj);
+                Type memberType = member.GetUnderlyingType();
 
-                    if (value is IEnumerable enumerable && value is not string && enumerable.Cast<object>().Count() < 4)
+                if (memberType != typeof(char))
+                {
+                    var value = member.GetValue(obj);
+
+                    if (value is IEnumerable enumerable &&
+                        value is not string &&
+                        enumerable.Cast<object>().Count() < 4)
                     {
                         var items = enumerable.Cast<object>().Select(x => x?.ToString());
-                        str += $"\t{thisVar.Name} = [{string.Join(", ", items)}]\n";
+                        str.AppendLine($"{indent}{member.Name} = [{string.Join(", ", items)}]");
                     }
                     else
                     {
-                        str += $"\t{thisVar.Name} = {value}\n";
+                        str.AppendLine($"{indent}{member.Name} = {value}");
+                    }
+
+                    if (memberType.IsDefined(typeof(SerializableAttribute), false) &&
+                        memberType.IsDefined(typeof(JsonObjectAttribute), false))
+                    {
+                        AppendPropertiesFields(value, bindingFlags, str, indentation + 1);
                     }
                 }
             }
@@ -63,14 +89,14 @@ public class LogToFile : MonoBehaviour
             {
                 var inner = e.InnerException;
 
-                if (inner is not NotImplementedException && inner is not NotSupportedException)
+                if (inner is not NotImplementedException &&
+                    inner is not NotSupportedException)
                 {
-                    Debug.LogWarning($"{obj}, {thisVar.Name}: {inner?.Message ?? e.Message}");
+                    Debug.LogWarning(
+                        $"{obj}, {member.Name}: {inner?.Message ?? e.Message}");
                 }
             }
         }
-
-        Debug.Log(str);
     }
 
     //Prefix must contain placeholder for index {0} and value {1}

@@ -15,6 +15,7 @@ using CsvHelper.TypeConversion;
 using Newtonsoft.Json;
 using System.Reflection;
 using static UnityEngine.EventSystems.EventTrigger;
+using Unity.MLAgents.Policies;
 
 public class PerformanceMeasurement : MonoBehaviour
 {
@@ -28,7 +29,7 @@ public class PerformanceMeasurement : MonoBehaviour
     public int MaxNumberEpisodes { get; set; } = 0;
 
     [field: SerializeField, Tooltip("Lower boundary for the measurement of the _scores. Episodes with a lower score are not recorded."), ProjectAssign]
-    public int MinimumDurationForMeasurement { get; set; } = 20;
+    public int MinimumScoreForMeasurement { get; set; } = 20;
 
     [field: SerializeField]
     public bool IsTrainingMode { private get; set; }
@@ -115,7 +116,7 @@ public class PerformanceMeasurement : MonoBehaviour
         if (!MeasurePerformance && !IsAbcSimulation)
         {
             MaxNumberEpisodes = 0;
-            MinimumDurationForMeasurement = 0;
+            MinimumScoreForMeasurement = 0;
             FileNameForScores = "scores.csv";
         }
     }
@@ -153,12 +154,11 @@ public class PerformanceMeasurement : MonoBehaviour
         _tasksActionReceivedFrom = new();
         _completedEpisodesBeforeUpdate = new();
         _performanceVariables = new();
-
-        LogToFile.LogPropertiesFieldsOfObject(this);
     }
 
     private void Start()
     {
+        LogToFile.LogPropertiesFieldsOfObject(this);
         InitPaths();
         InitData();
         _switchingId = 1;
@@ -207,7 +207,8 @@ public class PerformanceMeasurement : MonoBehaviour
             _supervisorAgent is Supervisor.SupervisorAgentRandom ? ((Supervisor.SupervisorAgentRandom)_supervisorAgent).DecisionRequestIntervalRangeInSeconds : 0,
             _supervisorAgent.DifficultyIncrementInterval,
             _supervisorAgent.DecisionPeriod,
-            _supervisorAgent.AdvanceNoticeInSeconds);
+            _supervisorAgent.AdvanceNoticeInSeconds,
+            _supervisorAgent.GetComponent<BehaviorParameters>().BehaviorType == BehaviorType.HeuristicOnly ? "NoSupport" : "SupervisorAgent" );
 
         Hyperparameters hyperparameters = new Hyperparameters
         {
@@ -437,7 +438,7 @@ public class PerformanceMeasurement : MonoBehaviour
 
     private void CheckEpisodeCount(bool aborted)
     {
-        if (_supervisorAgent.FixedEpisodeDuration > MinimumDurationForMeasurement)
+        if (_supervisorAgent.FixedEpisodeDuration > MinimumScoreForMeasurement)
         {
             _episodeCount++;
 
@@ -534,7 +535,7 @@ public class PerformanceMeasurement : MonoBehaviour
 
         if (!_completedEpisodesBeforeUpdate.ContainsKey(type)) { _completedEpisodesBeforeUpdate[type] = 0; }
 
-        if (_supervisorAgent.VisualTaskQueue.isActiveAndEnabled)
+        if (_supervisorAgent.VisualTaskQueue != null && _supervisorAgent.VisualTaskQueue.isActiveAndEnabled)
         {
             numberOfCompletedTasks = _supervisorAgent.Tasks.Where(x => x.GetType() == type).Select(x => ((Task)x).ActivationCount).Sum();
             int completedEpisodesBeforeUpdate = _completedEpisodesBeforeUpdate[type];
@@ -568,21 +569,29 @@ public class PerformanceMeasurement : MonoBehaviour
     {
         int episodeCount = 0;
 
-        if (File.Exists(path))
+        try
         {
-            using (var reader = new StreamReader(path))
-            using (var csv = new CsvReader(reader, CultureInfo.InvariantCulture))
+            if (File.Exists(path))
             {
-                var records = csv.GetRecords<Score>();
-
-                foreach (Score score in records)
+                using (var reader = new StreamReader(path))
+                using (var csv = new CsvReader(reader, CultureInfo.InvariantCulture))
                 {
-                    if ((!score.Aborted && score.ModelName == modelName && score.PlayerName == playerName && score.Duration > MinimumDurationForMeasurement))
+                    var records = csv.GetRecords<Score>();
+
+                    foreach (Score score in records)
                     {
-                        episodeCount++;
+                        if ((!score.Aborted && score.ModelName == modelName && score.PlayerName == playerName && score.Duration > MinimumScoreForMeasurement))
+                        {
+                            episodeCount++;
+                        }
                     }
                 }
             }
+        }
+        catch (HeaderValidationException exception)
+        {
+            Debug.LogWarning($"Error for file {path}: {exception.Message}");
+            return 0;
         }
 
         Debug.Log(string.Format("Performance Measurement active: {0}/{1} episodes completed for model {2} and player {3}!", episodeCount, MaxNumberEpisodes, modelName, playerName));

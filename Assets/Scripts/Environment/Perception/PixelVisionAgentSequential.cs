@@ -61,6 +61,18 @@ public class PixelVisionAgentSequential : VisionAgent, IPixelVisionAgent
         }
     }
 
+    [field: SerializeField, Tooltip("Number of frames that will be stacked before being fed to the neural network."), ProjectAssign]
+    public int ObservationStacks { get; set; } = 4;
+
+    [field: SerializeField, Tooltip("Number of states that will be stacked before being fed to the neural network."), ProjectAssign]
+    public int StackedVectors { get; set; } = 4;
+
+    [field: SerializeField, Tooltip("Size (x) of the render texture in pixels."), ProjectAssign]
+    public int RenderTextureSizeX { get; set; } = 160;
+
+    [field: SerializeField, Tooltip("Size (y) of the render texture in pixels."), ProjectAssign]
+    public int RenderTextureSizeY { get; set; } = 90;
+
     [field: SerializeField]
     private RenderTextureSensorComponent[] _renderTextureSensors;
 
@@ -118,7 +130,7 @@ public class PixelVisionAgentSequential : VisionAgent, IPixelVisionAgent
 
         //InitCameras();
         base.Initialize(); // let ML-Agents discover them
-        FocusableObjects = CRUtil.GetFocusableGameObjectsOfTasks(TasksProjectSettingsOrdering.ToList()); //override task ordering of VisionAgent
+        FocusableObjects = CRUtil.GetFocusableGameObjectsOfTasks(TasksProjectSettingsOrdering.ToList()).Cast<VisualStateSpace>().ToList(); //override task ordering of VisionAgent
         _pythonEmbeddingManager = GetComponent<PythonEmbeddingManager>();
     }
 
@@ -194,9 +206,22 @@ public class PixelVisionAgentSequential : VisionAgent, IPixelVisionAgent
         }
     }
 
+    public void UpdateCameras()
+    {
+        Vector2Int renderTextureSize = new(RenderTextureSizeX, RenderTextureSizeY);
+
+        for (int i = 0; i < _cameraInfos.Length; i++)
+        {
+            Debug.Log($"UpdateCameras: {_cameraInfos[i].RawRenderTexture}; {_cameraInfos[i].FoveatedRenderTexture}; {_renderTextureSensors[i]}");
+            ResizeRenderTexture(_cameraInfos[i].RawRenderTexture, renderTextureSize);
+            ResizeRenderTexture(_cameraInfos[i].FoveatedRenderTexture, renderTextureSize);
+            _renderTextureSensors[i].ObservationStacks = ObservationStacks;
+        }
+    }
+
     public List<GameObject> GetGameObjectsInFovealArea()
     {
-        List<string> ignoreTags = Tasks.DistinctBy(x => x.GetType()).SelectMany(x => x.IgnoredTagsForVision).ToList();
+        List<string> ignoreTags = Tasks.DistinctBy(x => x.GetType()).OfType<ICRTask>().SelectMany(x => x.IgnoredTagsForVision).ToList();
 
         HashSet<GameObject> objectsInFovea = new();
         List<GraphicRaycaster> raycasters = GameObject.FindObjectsByType<GraphicRaycaster>(FindObjectsSortMode.None)
@@ -282,6 +307,7 @@ public class PixelVisionAgentSequential : VisionAgent, IPixelVisionAgent
         // 1) figure out which tags to skip
         List<string> ignoreTags = Tasks
             .DistinctBy(x => x.GetType())
+            .OfType<ICRTask>()
             .SelectMany(x => x.IgnoredTagsForVision)
             .ToList();
 
@@ -1000,11 +1026,14 @@ public class PixelVisionAgentSequential : VisionAgent, IPixelVisionAgent
     /// </summary>
     private void EncodeLegacy()
     {
-        FocusableObjects.ForEach(x => x.DeactivateAllElements());
+        FocusableObjects.Where(x => x != null).ToList().ForEach(x => x.DeactivateAllElements());
 
         foreach (GameObject gameObject in ObjectsAtGaze)
         {
-            FocusableObjects[_currentTaskIndex].ActivateElement(gameObject);
+            if (!FocusableObjects.IsNullOrEmpty() && FocusableObjects[_currentTaskIndex] != null)
+            {
+                FocusableObjects[_currentTaskIndex].ActivateElement(gameObject);
+            }
         }
     }
 
@@ -1035,5 +1064,15 @@ public class PixelVisionAgentSequential : VisionAgent, IPixelVisionAgent
         continuousActionsOut[0] = viewportPosition.x - 0.5f;
         continuousActionsOut[1] = viewportPosition.y - 0.5f;
         discreteActionsOut[0] = 0; //change logic
+    }
+
+    private void ResizeRenderTexture(RenderTexture rt, Vector2Int size)
+    {
+        rt.Release();
+
+        rt.width = size.x;
+        rt.height = size.y;
+
+        rt.Create();
     }
 }

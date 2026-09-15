@@ -16,7 +16,15 @@ public class MeasurementSettingsInspector : Editor
 
     public override void OnInspectorGUI()
     {
-        DrawDefaultInspector();
+        serializedObject.Update();
+
+        DrawPropertiesExcluding(
+            serializedObject,
+            "m_Script",
+            "<ProjectSettings>k__BackingField"
+        );
+
+        serializedObject.ApplyModifiedProperties();
 
         BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
 

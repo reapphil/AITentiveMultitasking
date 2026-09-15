@@ -4,6 +4,18 @@ using System.IO;
 using System.Linq;
 using UnityEngine;
 
+
+/// <summary>
+/// Maintains stable task-name-to-ID mappings and generates fixed-size one-hot
+/// task-type observations for transfer learning.
+///
+/// The agent's complete vector observation size must also reserve space for
+/// task-specific observations that may be added in later training rounds.
+/// Example: 100 task-type values + 20 values for task A + 15 reserved values
+/// for a future task B = 135 observations. During the first round, task B's
+/// 15 values are zeros; during the next round, they are replaced with its
+/// actual observations. This keeps the pretrained model's input size unchanged.
+/// </summary>
 public class TaskManager
 {
     public static TaskManager Instance => _instance ??= new TaskManager();

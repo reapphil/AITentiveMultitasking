@@ -49,8 +49,16 @@ public class OverheadSign : MonoBehaviour {
         while (freeLane == previousLane) {
             freeLane = EnumHelper.GetRandomEnumValue<Lane>();
         }
-        
-        switch (freeLane) {
+
+        AssignLane(freeLane);
+
+        return Lane;
+    }
+
+    public void AssignLane(Lane lane)
+    {
+        switch (lane)
+        {
             case Lane.Left:
                 signList[0].SetSignState(SignState.Free);
                 signList[1].SetSignState(SignState.Blocked);
@@ -70,9 +78,6 @@ public class OverheadSign : MonoBehaviour {
                 Lane = Lane.Right;
                 break;
         }
-        
-        return Lane;
-        
     }
 
     public Lane SetSigns(SignState[] newSignStates) 

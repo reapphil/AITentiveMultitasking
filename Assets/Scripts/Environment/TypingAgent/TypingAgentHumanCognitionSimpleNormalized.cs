@@ -45,10 +45,14 @@ public class TypingAgentHumanCognitionSimpleNormalized : TypingAgentHumanCogniti
     /// <returns></returns>
     public override float GetFinalReward()
     {
-        float speedReward = Mathf.Clamp01((_typingMetrics.GetGrossWPM(_timeOfEpisode/60f) * _typingMetrics.GetFinalAccuracy()) / WPMMAX);
+        float speedReward = Mathf.Clamp01((_typingMetrics.GetGrossWPM(_timeOfEpisode / 60f) * _typingMetrics.GetFinalAccuracy()) / WPMMAX);
         speedReward = _normalizedTypingRewardSum > 0 ? speedReward : 0;
-        
-        return _normalizedTypingRewardSum * speedReward * (1 - SPEEDTYPINGREWARDRATIO);
+        float levenshteinDistance = TextDistance.CalculateLevenshtein(_currentQnA.Answer.ToLower(), AnswerText.text.ToLower());
+        float frequencyDistance = TextDistance.CalculateLetterFrequencyDistance(AnswerText.text.ToLower(), _currentQnA.Answer.ToLower());
+
+        //Debug.Log($"speedReward: {speedReward}; (_typingMetrics.GetGrossWPM(_timeOfEpisode/60f): {_typingMetrics.GetGrossWPM(_timeOfEpisode / 60f)}; _typingMetrics.GetFinalAccuracy(): {_typingMetrics.GetFinalAccuracy()}");
+        Debug.Log($"Final reward composition for {AnswerText.text.ToLower()} (written text) and {_currentQnA.Answer} (target text): norm. levenshtein distance: {levenshteinDistance / _currentQnA.Answer.Length}; norm. lenght distance: {(1 - AnswerText.text.Length / (float)_currentQnA.Answer.Length)}; norm. frequency distance: {frequencyDistance / _currentQnA.Answer.Length}; speed reward: {_normalizedTypingRewardSum * speedReward * (1 - SPEEDTYPINGREWARDRATIO)}");
+        return (_normalizedTypingRewardSum * speedReward * (1 - SPEEDTYPINGREWARDRATIO)) - levenshteinDistance / _currentQnA.Answer.Length - Math.Abs(1 - AnswerText.text.Length / (float)_currentQnA.Answer.Length) - frequencyDistance / _currentQnA.Answer.Length;
     }
 
 

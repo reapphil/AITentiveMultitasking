@@ -393,17 +393,28 @@ MonoBehaviour:
   <DecisionPeriod>k__BackingField: 4
   <UseVisionAgent>k__BackingField: 0
   <FocusStateSpace>k__BackingField:
-    <VisualElements>k__BackingField: []
-    <Camera>k__BackingField: {fileID: 0}
-    <Canvas>k__BackingField: {fileID: 0}
+    rid: 1964656039046414416
   <TimeScale>k__BackingField: 1
   <NominalSpeed>k__BackingField: 3
   <DecisionTime>k__BackingField: 0.1
   Obstacle: {fileID: 8345917569511562227}
+  <UpdatePeriod>k__BackingField: 0.1
   <NumberOfSamples>k__BackingField: 100
   <Sigma>k__BackingField: 0.1
   <ObservationProbability>k__BackingField: 0.9
   <NumberOfBins>k__BackingField: 100
+  <RandomizeCarVisibility>k__BackingField: 0
+  <MaxVisibilityInterval>k__BackingField: 10
+  references:
+    version: 2
+    RefIds:
+    - rid: 1964656039046414416
+      type: {class: VisualStateSpace, ns: , asm: Environment}
+      data:
+        <VisualElements>k__BackingField:
+        - {fileID: 3106346295695493921}
+        <Camera>k__BackingField: {fileID: 5947542727841566126}
+        <Canvas>k__BackingField: {fileID: 0}
 --- !u!114 &2207796120198254036
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -428,7 +439,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 108f28146eee1344f9c11f1fc685c824, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  DrivingLogic: {fileID: 479162716874522903}
+  Agent: {fileID: 0}
   BarPrefab: {fileID: 1983692098815377915, guid: f7b1d344b40f2b54ea44bdfa5c28c8e5,
     type: 3}
   BarContainer: {fileID: 477738659838365675}
@@ -439,9 +450,21 @@ Transform:
     type: 3}
   m_PrefabInstance: {fileID: 4748827584429873874}
   m_PrefabAsset: {fileID: 0}
+--- !u!1 &3106346295695493921 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 7709262029382685171, guid: bd4d7997432801f4dbc515118285c129,
+    type: 3}
+  m_PrefabInstance: {fileID: 4748827584429873874}
+  m_PrefabAsset: {fileID: 0}
 --- !u!4 &5330401684630569674 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: 585007875718928408, guid: bd4d7997432801f4dbc515118285c129,
+    type: 3}
+  m_PrefabInstance: {fileID: 4748827584429873874}
+  m_PrefabAsset: {fileID: 0}
+--- !u!20 &5947542727841566126 stripped
+Camera:
+  m_CorrespondingSourceObject: {fileID: 1400288661822543740, guid: bd4d7997432801f4dbc515118285c129,
     type: 3}
   m_PrefabInstance: {fileID: 4748827584429873874}
   m_PrefabAsset: {fileID: 0}

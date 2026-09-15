@@ -22,9 +22,9 @@ public interface IBallAgent
 
     int DecisionPeriod { get; set; }
 
-    void CollectObservations(VectorSensor sensor);
+    bool IsTerminatingTask { get; set; }
 
-    int CompareTo(BallAgent other);
+    void CollectObservations(VectorSensor sensor);
 
     Vector3 GetBallGlobalPosition();
 
@@ -51,4 +51,6 @@ public interface IBallAgent
     void OnActionReceived(ActionBuffers actionBuffers);
 
     void OnEpisodeBegin();
+
+    GameObject GetBall();
 }

@@ -172,6 +172,9 @@ Assets/Models/*
 !Assets/Models/BuildTest/
 !Assets/Models/BuildTest/**
 !Assets/Models/BuildTest.meta
+!Assets/Models/Papers/
+!Assets/Models/Papers/**
+!Assets/Models/Papers.meta
 
 !Assets/Models/AUI.asset
 !Assets/Models/AUI.asset.meta
@@ -200,3 +203,7 @@ Assets/Modoium/*
 
 #Nuget
 Assets/Packages/*
+Assets/Modoium/*
+
+# Miscellaneous
+**/*debug_typing*/

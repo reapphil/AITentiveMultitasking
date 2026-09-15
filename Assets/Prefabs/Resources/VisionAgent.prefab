@@ -94,7 +94,7 @@ MonoBehaviour:
   <RewardFunction>k__BackingField: r_0
   <ShowFocusedObject>k__BackingField: 1
   <DistanceBetweenTasksDisplays>k__BackingField: 0
-  <VectorObservationSize>k__BackingField: 100
+  <VectorObservationSize>k__BackingField: 108
   <TaskGameObjects>k__BackingField:
   - {fileID: 0}
   - {fileID: 0}
@@ -113,12 +113,19 @@ MonoBehaviour:
   <MultiScreen>k__BackingField: 0
   <UseVisionAgentPerTask>k__BackingField: 0
   <GazeRecorder>k__BackingField: {fileID: 3471602458781373709}
+  <UseMouseHeuristic>k__BackingField: 0
   <SampleCount>k__BackingField: 32
   <UseEmbeddings>k__BackingField: 0
   <PixelOnlyMode>k__BackingField: 0
   <ShowPerceivedObjects>k__BackingField: 1
   <RecordGaze>k__BackingField: 0
   <VisionColliderRefreshInterval>k__BackingField: 1
+  <DetectUIObjectsInFovea>k__BackingField: 0
+  <ObservationStacks>k__BackingField: 4
+  <StackedVectors>k__BackingField: 4
+  <RenderTextureSizeX>k__BackingField: 160
+  <RenderTextureSizeY>k__BackingField: 90
+  <UseTaskManager>k__BackingField: 0
   _renderTextureSensors: []
   _foveatedShader: {fileID: 4800000, guid: c4217cbf88596324da050df7d7186651, type: 3}
   _cameraInfos: []
@@ -255,6 +262,11 @@ MonoBehaviour:
   <ShowPerceivedObjects>k__BackingField: 0
   <RecordGaze>k__BackingField: 0
   <VisionColliderRefreshInterval>k__BackingField: 1
+  <UseMouseHeuristic>k__BackingField: 0
+  <ObservationStacks>k__BackingField: 4
+  <StackedVectors>k__BackingField: 4
+  <RenderTextureSizeX>k__BackingField: 160
+  <RenderTextureSizeY>k__BackingField: 90
   _renderTextureSensors: []
   _foveatedShader: {fileID: 4800000, guid: c4217cbf88596324da050df7d7186651, type: 3}
   _cameraInfos: []

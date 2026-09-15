@@ -14,14 +14,15 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   <IsDeterministicScenario>k__BackingField: 0
   <ScenarioDistance>k__BackingField: 5000
+  <IsRandomScenario>k__BackingField: 1
   <MinSpeed>k__BackingField: 100
   <MaxSpeed>k__BackingField: 150
   <Step>k__BackingField: 10
+  <Speeds>k__BackingField: 0000000000000000
+  <TargetLanes>k__BackingField: 0100000002000000
   <SignEveryXRoad>k__BackingField: 1
   <SpawnCars>k__BackingField: 1
   <TimeBetweenSpawns>k__BackingField: 5
   <MaxCars>k__BackingField: 5
   <FasterCarsSpeed>k__BackingField: 10
   <SlowerCarsSpeed>k__BackingField: -20
-  <AgentActive>k__BackingField: 0
-  <WritePerformanceLog>k__BackingField: 1

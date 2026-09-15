@@ -5,7 +5,7 @@ from pathlib import Path
 def setup_logging(log_filename="hpo_master_log.log"):
     # 1. Get the root logger
     logger = logging.getLogger() 
-    logger.setLevel(logging.INFO)
+    logger.setLevel(logging.DEBUG)
 
     # Clean existing handlers (prevents double-logging if called twice)
     if logger.hasHandlers():

@@ -1,3 +1,4 @@
+using AutoUI26;
 using Supervisor;
 using System;
 using System.ArrayExtensions;
@@ -8,10 +9,14 @@ using System.Linq;
 using Unity.Cinemachine;
 using Unity.MLAgents;
 using Unity.MLAgents.Policies;
+using Unity.MLAgents.Sensors;
+
 
 
 #if UNITY_EDITOR
 using UnityEditor;
+using UnityEditorInternal;
+
 #endif
 using UnityEngine;
 using UnityEngine.Assertions;
@@ -19,6 +24,7 @@ using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
 using UnityEngine.Search;
 using UnityEngine.UI;
+using Object = UnityEngine.Object;
 
 
 public enum AgentChoice
@@ -32,7 +38,9 @@ public enum AgentChoice
 public enum SupervisorChoice
 {
     SupervisorAgent,
-    SupervisorAgentV1,
+    SupervisorAgentCHI24,
+    SupervisorAgentHHAI25,
+    SupervisorAgentIJHCI26,
     SupervisorAgentRandom,
     SupervisorAgentPriorityHeuristic,
     NoSupport
@@ -43,6 +51,7 @@ public enum VisionAgentChoice
 {
     FocusAgent,
     PixelVisionAgent,
+    PixelVisionAgentAutoUI26,
     PixelVisionAgentSequential
 }
 
@@ -63,15 +72,15 @@ public class ProjectSettings : MonoBehaviour, IProjectSettings
 
     //Managed by Script
     [field: SerializeField, HideInInspector]
-    public List<VisionAgent> VisionAgents { get; set; }
-
-    //Managed by Script
-    [field: SerializeField, HideInInspector]
     public Text ProjectSettingsText { get; set; }
 
     //Managed by Script
     [field: SerializeField, HideInInspector]
     public GameObject VisionAgentPrefab { get; set; }
+
+    //Managed by Script
+    [field: SerializeField, HideInInspector]
+    public Type VisionAgentType { get; set; }
 
     //Could also be displayed via the respective property of the SupervisorAgent and the ProjectAssign attribute but is displayed here for better
     //overview.
@@ -146,8 +155,8 @@ public class ProjectSettings : MonoBehaviour, IProjectSettings
         "corresponding task and allows different input settings on task instance level.")]
     public List<InputActionAsset> Inputs { get; set; }
 
-    [field: SerializeField, Header("General Vision Agent Settings"), Tooltip("If enabled, each task gets its own vision agent. If disabled, all tasks share a " +
-    "single vision agent."), ShowIf(ActionOnConditionFail.DontDraw, ConditionOperator.And, nameof(AtLeastOneTaskUsesVisionAgent))]
+    [field: SerializeField, Tooltip("If enabled, each task gets its own vision agent. If disabled, all tasks share a " +
+    "single vision agent."), ShowIf(ActionOnConditionFail.DontDraw, ConditionOperator.And, nameof(AtLeastOneTaskUsesVisionAgent), Header = "General Vision Agent Settings")]
     public bool UseVisionAgentPerTask { get; set; } = false;
 
     [field: SerializeField, Tooltip("Allows to test the vision agent implementation."),
@@ -167,10 +176,21 @@ public class ProjectSettings : MonoBehaviour, IProjectSettings
 
     public MeasurementSettings MeasurementSettings => gameObject.GetComponent<MeasurementSettings>();
 
+    public List<IVisionAgent> VisionAgents =>
+    _visionAgents.Cast<IVisionAgent>().ToList();
+
+
+    [SerializeField, HideInInspector]
+    private List<Agent> _visionAgents = new();
+
     private int _sampleSize;
 
     private int _simulationId;
 
+    public static ProjectSettings GetProjectSettings(GameObject gameObject = null)
+    {
+        return Object.FindFirstObjectByType<ProjectSettings>(FindObjectsInactive.Include);
+    }
 
     public bool AtLeastOneTaskUsesVisionAgent()
     {
@@ -226,12 +246,20 @@ public class ProjectSettings : MonoBehaviour, IProjectSettings
     }
 
     //the optional parameter t is needed for Build scripts since the UnityEditor library cannot be used for these scripts.
-    public void UpdateSettings(bool isBuild = false)
+    public void UpdateSettings(bool isBuild = false, bool rebuildEnvironment = true)
     {
-        RebuildEnvironment();
-        UpdateSupervisorAgent();
-        UpdateVisionAgents();
-        UpdateMode(isBuild);
+        if (rebuildEnvironment)
+        {
+            RebuildEnvironment();
+            UpdateSupervisorAgent();
+            UpdateVisionAgents();
+        }
+        else
+        {
+            LoadAgents();
+        }
+
+        UpdateMode(isBuild, rebuildEnvironment);
         UpdateAttentionTimer();
 
         ConfigurePerformanceMeasurment(GetTaskModels(), GetSupervisorModels());
@@ -292,8 +320,8 @@ public class ProjectSettings : MonoBehaviour, IProjectSettings
     {
         Dictionary<Type, List<AITentiveModel>> models = GetModels();
         var model = models.FirstOrDefault(kv => typeof(VisionAgent).IsAssignableFrom(kv.Key)).Value ?? new();
-        
-        return model; 
+
+        return model;
     }
 
     public SupervisorAgent GetActiveSupervisor()
@@ -340,23 +368,21 @@ public class ProjectSettings : MonoBehaviour, IProjectSettings
     public SupervisorAgent GetSupervisorAgentForSupervisorChoice()
     {
         GameObject gameObject = SupervisorAgent.gameObject;
+        string supervisorChoice = "Supervisor." + _supervisorChoice.ToString();
 
         if (_supervisorChoice == SupervisorChoice.NoSupport)
         {
-            return SupervisorAgent;
+            supervisorChoice = "Supervisor.SupervisorAgent";
         }
-        else
+        
+        SupervisorAgent supervisorAgent = (SupervisorAgent)gameObject.GetBaseComponent(Util.GetType(supervisorChoice));
+
+        if (supervisorAgent is null)
         {
-            string supervisorChoice = "Supervisor." + _supervisorChoice.ToString();
-            SupervisorAgent supervisorAgent = (SupervisorAgent)gameObject.GetBaseComponent(Util.GetType(supervisorChoice));
-
-            if (supervisorAgent is null)
-            {
-                throw new Exception($"Could not load type {Util.GetType(supervisorChoice)}. Have you added the script to the Supervisor GameObject?");
-            }
-
-            return supervisorAgent;
+            throw new Exception($"Could not load type {Util.GetType(supervisorChoice)}. Have you added the script to the Supervisor GameObject?");
         }
+
+        return supervisorAgent;
     }
 
     public T GetManagedComponentFor<T>()
@@ -364,18 +390,23 @@ public class ProjectSettings : MonoBehaviour, IProjectSettings
         return (T)(object)GetManagedComponentFor(typeof(T));
     }
 
-    public Component GetManagedComponentFor(Type t)
+    public Component GetManagedComponentFor(Type t, List<Type> types = null)
     {
-        if (SupervisorAgent.gameObject.GetBaseComponent(t) != null)
+        if (!types.IsNullOrEmpty())
         {
-            return SupervisorAgent.gameObject.GetBaseComponent(t);
+            types.Remove(t);
         }
 
-        foreach (VisionAgent visonAgent in VisionAgents)
+        if (SupervisorAgent.gameObject.GetComponentExact(t) != null)
         {
-            if (visonAgent.GetComponent(t) != null)
+            return SupervisorAgent.gameObject.GetComponentExact(t);
+        }
+
+        foreach (Agent visionAgent in _visionAgents)
+        {
+            if (visionAgent.GetComponent(t) != null)
             {
-                return visonAgent.GetComponent(t);
+                return visionAgent.GetComponent(t);
             }
         }
 
@@ -387,41 +418,65 @@ public class ProjectSettings : MonoBehaviour, IProjectSettings
             }
         }
 
-        return (Component)GameObjectExtensions.FindFirstExactOrDerived(t);
+        if (!types.IsNullOrEmpty())
+        {
+            return GetManagedComponentFor(types.First(), types);
+        }
+
+        throw new NullReferenceException($"Could not find component for type {t}.");
     }
 
-    public List<Component> GetManagedComponentsFor(Type t)
+
+    public List<Component> GetManagedComponentsFor(Type type, List<Type> types = null)
     {
-        if (SupervisorAgent.gameObject.GetBaseComponent(t) != null)
-        {
-            return SupervisorAgent.gameObject.GetComponents(t).ToList();
-        }
+        var components = new List<Component>();
 
-        if (VisionAgentPrefab.GetComponent(t) != null)
-        {
-            return VisionAgentPrefab.GetComponents(t).ToList();
-        }
+        components.AddRange(SupervisorAgent.gameObject.GetComponents(type));
 
-        foreach (GameObject task in TasksGameObjects)
+        components.AddRange(VisionAgentPrefab.GetComponents(type));
+
+        components.AddRange(VisionAgents.Where(x => x != null).SelectMany(agent => agent.gameObject.GetComponents(type)));
+
+        foreach (var task in GetAgents())
         {
-            if (task != null && task.GetComponentInChildren(t) != null)
+            if (task != null)
             {
-                return task.GetComponentsInChildren(t).ToList();
+                components.AddRange(task.GetComponentsInChildren(type));
             }
         }
 
-        return GameObject.FindObjectsByType(t, FindObjectsSortMode.None).ToList().Cast<Component>().ToList();
+        foreach (var task in TasksGameObjects)
+        {
+            if (task != null)
+            {
+                components.AddRange(task.GetComponentsInChildren(type));
+            }
+        }
+
+        return components;
     }
 
 
     protected void Awake()
     {
         HandleSimulationCMDArgs(Util.GetArgs());
+        LoadEnvironmentSettings();
+        UpdateSettings(rebuildEnvironment: false);
     }
 
     protected void Start()
     {
         LogPropertiesOfComponentsToFile();
+    }
+
+    public void LoadEnvironmentSettings()
+    {
+        List<ConfiguredAgent> configuredAgents = GetManagedComponentsFor(typeof(ConfiguredAgent)).Cast<ConfiguredAgent>().ToList();
+
+        foreach (ConfiguredAgent configuredAgent in configuredAgents)
+        {
+            configuredAgent.LoadEnvironmentVariables();
+        }
     }
 
     private bool False()
@@ -484,7 +539,7 @@ public class ProjectSettings : MonoBehaviour, IProjectSettings
         behaviourMeasurementBehaviour.FileNameForBehavioralData = "sim.csv";
         performanceMeasurement.MaxNumberEpisodes = sample;
         behaviourMeasurementBehaviour.SampleSize = sample;
-        performanceMeasurement.MinimumDurationForMeasurement = 0;
+        performanceMeasurement.MinimumScoreForMeasurement = 0;
         GetManagedComponentFor<SupervisorAgent>().TimeScale = 20;
         SupervisorAgent.GetSupervisor().TimeScale = 20;
     }
@@ -494,6 +549,9 @@ public class ProjectSettings : MonoBehaviour, IProjectSettings
         SupervisorAgent supervisorAgent = GetSupervisorAgentForSupervisorChoice();
         RestoreSupervisorConfiguration(SupervisorAgent);
         EnableAgent<SupervisorAgent>(supervisorAgent);
+#if UNITY_EDITOR
+        MoveAgentToTop(supervisorAgent); //only needed for experiment loading and therefore irrelevant for the build logic
+#endif
 
         SupervisorAgent = supervisorAgent;
 
@@ -502,10 +560,17 @@ public class ProjectSettings : MonoBehaviour, IProjectSettings
 
     private void UpdateVisionAgents()
     {
-        foreach (VisionAgent visionAgent in VisionAgents)
+        string visionAgentName = BuildVisionAgentFullName("VisionAgent");
+
+        foreach (Agent visionAgent in _visionAgents)
         {
-            EnableAgent<VisionAgent>(visionAgent);
-            UpdateEmbeddingManager(visionAgent);
+            Type type = Util.GetType(visionAgentName);
+
+            if (type != null)
+            {
+                EnableAgent(type, visionAgent);
+                UpdateEmbeddingManager(visionAgent);
+            }
         }
     }
 
@@ -515,8 +580,14 @@ public class ProjectSettings : MonoBehaviour, IProjectSettings
         attentionTimer.VisionAgents = VisionAgents;
     }
 
-    
-    private void UpdateEmbeddingManager(VisionAgent visionAgent)
+#if UNITY_EDITOR
+    public static void MoveAgentToTop(Agent agent)
+    {
+        while (ComponentUtility.MoveComponentUp(agent)){}
+    }
+#endif
+
+    private void UpdateEmbeddingManager(Agent visionAgent)
     {
 
         if (visionAgent.GetType() != typeof(IPixelVisionAgent) || !((IPixelVisionAgent)visionAgent).UseEmbeddings)
@@ -528,13 +599,18 @@ public class ProjectSettings : MonoBehaviour, IProjectSettings
             visionAgent.GetComponent<PythonEmbeddingManager>().enabled = true;
         }
     }
-    
 
     private void EnableAgent<T>(Agent agent) where T : Agent
     {
-        List<T> agents = new();
-        agent.GetComponents(agents);
-        agents.ForEach(i => i.enabled = false);
+        EnableAgent(typeof(T), agent);
+    }
+
+    private void EnableAgent(Type type, Agent agent)
+    {
+        foreach (var component in agent.GetComponents(type))
+        {
+            ((Agent)component).enabled = false;
+        }
 
         agent.enabled = true;
     }
@@ -544,10 +620,10 @@ public class ProjectSettings : MonoBehaviour, IProjectSettings
         switch (VisualTaskQueueChoice)
         {
             case VisualTaskQueueChoice.Dynamic:
-                SupervisorAgent.VisualTaskQueue = GetManagedComponentFor<VisualTaskQueue>();
+                SupervisorAgent.VisualTaskQueue = GameObjectExtensions.FindFirstExactOrDerived<VisualTaskQueue>();
                 break;
             case VisualTaskQueueChoice.Static:
-                SupervisorAgent.VisualTaskQueue = GetManagedComponentFor<StaticVisualTaskQueue>();
+                SupervisorAgent.VisualTaskQueue = GameObjectExtensions.FindFirstExactOrDerived<StaticVisualTaskQueue>();
                 break;
         }
     }
@@ -575,14 +651,13 @@ public class ProjectSettings : MonoBehaviour, IProjectSettings
     {
         DestroyEnvironment();
 
-        Agents = new Agent[TasksGameObjects.Length];
-
         bool useVisionAgent = CreateVisionAgents();
         GameObject[] taskGameObjects = CreateTasks(useVisionAgent);
 
         if (useVisionAgent) AssignTasksToVisionAgents(taskGameObjects);
         AssignTasksToSupervisor(taskGameObjects);
         AssignInputs(taskGameObjects);
+        LoadAgents();
 
         if (GameMode)
         {
@@ -590,12 +665,22 @@ public class ProjectSettings : MonoBehaviour, IProjectSettings
         }
     }
 
+    private void LoadAgents()
+    {
+        Agents = GetAgents();
+    }
+
+    private Agent[] GetAgents()
+    {
+        return SupervisorAgent.GetComponentsInChildren<Task>();
+    }
+
     private void DestroyEnvironment()
     {
         DestroyGameObjects(SupervisorAgent.TaskGameObjects);
         VisionAgents.OfType<IPixelVisionAgent>().ToList().ForEach(x => x.DisposeSpawnedCameras());
-        DestroyGameObjects(VisionAgents.Select(x => x.gameObject).ToArray());
-        VisionAgents.Clear();
+        DestroyGameObjects(VisionAgents?.Where(x => x != null).Select(x => x.gameObject).ToArray());
+        _visionAgents.Clear();
     }
 
     private bool CreateVisionAgents()
@@ -622,9 +707,11 @@ public class ProjectSettings : MonoBehaviour, IProjectSettings
 
     private void CreateVisionAgent()
     {
+        string visionAgentName = BuildVisionAgentFullName(_visionAgentChoice.ToString());
+
         GameObject visionAgentGameObject = Instantiate(VisionAgentPrefab, SupervisorAgent.transform);
-        VisionAgent visionAgent = (VisionAgent)visionAgentGameObject.GetComponent(_visionAgentChoice.ToString());
-        VisionAgents.Add(visionAgent);
+        IVisionAgent visionAgent = (IVisionAgent)visionAgentGameObject.GetComponent(visionAgentName);
+        _visionAgents.Add(((Agent)visionAgent));
         visionAgent.MultiScreen = MultiScreen;
         visionAgent.UseVisionAgentPerTask = UseVisionAgentPerTask;
         visionAgentGameObject.SetActive(true);
@@ -643,11 +730,11 @@ public class ProjectSettings : MonoBehaviour, IProjectSettings
             {
                 if (UseVisionAgentPerTask)
                 {
-                    result = Instantiate(TasksGameObjects[i], coordinatesForTasks[i], Quaternion.identity, VisionAgents[i].transform);
+                    result = Instantiate(TasksGameObjects[i], coordinatesForTasks[i], Quaternion.identity, VisionAgents[i].gameObject.transform);
                 }
                 else
                 {
-                    result = Instantiate(TasksGameObjects[i], coordinatesForTasks[i], Quaternion.identity, VisionAgents[0].transform);
+                    result = Instantiate(TasksGameObjects[i], coordinatesForTasks[i], Quaternion.identity, VisionAgents[0].gameObject.transform);
                 }
             }
             else
@@ -664,7 +751,6 @@ public class ProjectSettings : MonoBehaviour, IProjectSettings
                 ConfigCameraForSplitScreen(result.transform.GetChildByName("Camera").gameObject, i);
             }
 
-            Agents[i] = result.transform.GetChildByName("Agent").GetComponent<Agent>();
             tasks[i] = result;
         }
 
@@ -683,20 +769,12 @@ public class ProjectSettings : MonoBehaviour, IProjectSettings
             {
                 VisionAgents[i].TaskGameObjects = new GameObject[] { sortetTaskGameObjects[i] };
                 VisionAgents[i].TaskGameObjectsProjectSettingsOrdering = new GameObject[] { taskGameObjects[i] };
-                if (VisionAgents[i] is IPixelVisionAgent pixelVisionAgent)
-                {
-                    pixelVisionAgent.InitCameras();
-                }
             }
         }
         else
         {
             VisionAgents[0].TaskGameObjects = sortetTaskGameObjects.ToArray();
             VisionAgents[0].TaskGameObjectsProjectSettingsOrdering = taskGameObjects.ToArray();
-            if (VisionAgents[0] is IPixelVisionAgent pixelVisionAgent)
-            {
-                pixelVisionAgent.InitCameras();
-            }
         }
     }
 
@@ -903,7 +981,7 @@ public class ProjectSettings : MonoBehaviour, IProjectSettings
         return coordinates;
     }
 
-    private void UpdateMode(bool isBuild = false)
+    private void UpdateMode(bool isBuild, bool rebuildEnvironment)
     {
         Dictionary<Type, List<AITentiveModel>> taskModels = GetTaskModels();
         List<AITentiveModel> focusAgentModels = GetVisionModels();
@@ -918,10 +996,27 @@ public class ProjectSettings : MonoBehaviour, IProjectSettings
         SetObservationShape(supervisorAgentModel, SupervisorAgent, SupervisorAgent.VectorObservationSize);
         SetActionSpec(SupervisorAgent, TasksGameObjects.Length);
 
-        foreach (VisionAgent visionAgent in VisionAgents)
+        foreach (IVisionAgent visionAgent in VisionAgents)
         {
-            SetObservationShape(visionAgentModel, visionAgent, visionAgent.VectorObservationSize);
-            SetActionSpec(visionAgent, visionAgent is IPixelVisionAgent ? (UseVisionAgentPerTask ? 1 : TasksGameObjects.Length) : CRUtil.GetNumberFocusableObjects(SupervisorAgent, Tasks), (visionAgent is IPixelVisionAgent ? 2 : 0));
+            SetObservationShape(visionAgentModel, ((Agent)visionAgent), visionAgent.VectorObservationSize);
+            SetActionSpec(
+                (Agent)visionAgent, 
+                visionAgent is IPixelVisionAgent ? (UseVisionAgentPerTask ? 1 : TasksGameObjects.Length) : CRUtil.GetNumberFocusableObjects(SupervisorAgent, Tasks),
+                (visionAgent is IPixelVisionAgent ? 2 : 0));
+
+            if (visionAgent is IPixelVisionAgent pixelVisionAgent && pixelVisionAgent is Component component)
+            {
+                component.GetComponent<BehaviorParameters>().BrainParameters.NumStackedVectorObservations = pixelVisionAgent.StackedVectors;
+                if (rebuildEnvironment)
+                {
+                    pixelVisionAgent.InitCameras();
+                }
+                else
+                {
+                    pixelVisionAgent.UpdateCameras();
+                }
+                
+            }
         }
 
         foreach (Agent agent in Agents)
@@ -959,11 +1054,12 @@ public class ProjectSettings : MonoBehaviour, IProjectSettings
             }
             else
             {
-                Type baseType = Agents[i].GetType().GetLowestBaseTypeInHierarchyOf(typeof(Agent)) == typeof(Task) ? Agents[i].GetType().GetLowestBaseTypeInHierarchyOf(typeof(Task)) : Agents[i].GetType().GetLowestBaseTypeInHierarchyOf(typeof(Agent));
+                Type baseType = Agents[i].GetType().GetLowestBaseTypeInHierarchyOf(typeof(ConfiguredAgent)) == typeof(Task) ? Agents[i].GetType().GetLowestBaseTypeInHierarchyOf(typeof(Task)) : Agents[i].GetType().GetLowestBaseTypeInHierarchyOf(typeof(ConfiguredAgent));
+                List<AITentiveModel> models = taskModels.FirstOrDefault(x => x.Key.Name == baseType.Name).Value;
 
-                if (taskModels.ContainsKey(baseType))
+                if (!models.IsNullOrEmpty())
                 {
-                    SetModelForAgent(Agents[i], taskModels[baseType], ((ITask)GetManagedComponentFor(baseType)).DecisionPeriod);
+                    SetModelForAgent(Agents[i], models, ((ITask)GetManagedComponentFor(baseType)).DecisionPeriod);
                     Agents[i].GetComponent<BehaviorParameters>().BehaviorType = BehaviorType.InferenceOnly;
                 }
                 else
@@ -978,7 +1074,7 @@ public class ProjectSettings : MonoBehaviour, IProjectSettings
     {
         List<Unity.InferenceEngine.ModelAsset> visionAgentModelAsstes = new();
 
-        foreach (VisionAgent visionAgent in VisionAgents)
+        foreach (Agent visionAgent in _visionAgents)
         {
             visionAgentModelAsstes.Add(SetBehaviorTypeOfVisionAgent(visionAgent, taskModels, visionAgentModels));
         }
@@ -986,7 +1082,7 @@ public class ProjectSettings : MonoBehaviour, IProjectSettings
         return visionAgentModelAsstes;
     }
 
-    private Unity.InferenceEngine.ModelAsset SetBehaviorTypeOfVisionAgent(VisionAgent visionAgent, Dictionary<Type, List<AITentiveModel>> taskModels, List<AITentiveModel> visionAgentModels = null)
+    private Unity.InferenceEngine.ModelAsset SetBehaviorTypeOfVisionAgent(Agent visionAgent, Dictionary<Type, List<AITentiveModel>> taskModels, List<AITentiveModel> visionAgentModels = null)
     {
         Unity.InferenceEngine.ModelAsset visionAgentModel = null;
 
@@ -1025,6 +1121,7 @@ public class ProjectSettings : MonoBehaviour, IProjectSettings
 
         if (SupervisorChoice == SupervisorChoice.NoSupport)
         {
+            SupervisorAgent.Mode = Mode.Force;
             SupervisorAgent.AdvanceNoticeInSeconds = 0;
             GetManagedComponentFor<BehaviorParameters>().BehaviorType = BehaviorType.HeuristicOnly;
         }
@@ -1155,7 +1252,7 @@ public class ProjectSettings : MonoBehaviour, IProjectSettings
         if (behaviourMeasurementBehaviour.SaveBehavioralData && !performanceMeasurement.IsAbcSimulation && !performanceMeasurement.MeasurePerformance)
         {
             performanceMeasurement.MaxNumberEpisodes = 0;
-            performanceMeasurement.MinimumDurationForMeasurement = 0;
+            performanceMeasurement.MinimumScoreForMeasurement = 0;
             if (behaviourMeasurementBehaviour.FileNameForBehavioralData != null || behaviourMeasurementBehaviour.FileNameForBehavioralData == "")
             {
                 performanceMeasurement.FileNameForScores = "scores_" + Util.GetCSVFilenameForBehavioralDataConfigString(behaviourMeasurementBehaviour.FileNameForBehavioralData);
@@ -1177,10 +1274,19 @@ public class ProjectSettings : MonoBehaviour, IProjectSettings
         }
     }
 
+    private string BuildVisionAgentFullName(string visionAgentName)
+    {
+        string visionAgentFullName = VisionAgentType == null || string.IsNullOrEmpty(VisionAgentType.Namespace)
+            ? visionAgentName
+            : $"{VisionAgentType.Namespace}.{visionAgentName}";
+
+        return visionAgentFullName;
+    }
+
     private void LogPropertiesOfComponentsToFile()
     {
         SupervisorAgent supervisorAgent = SupervisorAgent.GetSupervisor();
-        VisionAgent visionAgent = VisionAgents.IsNullOrEmpty() ? null : VisionAgents[0];
+        IVisionAgent visionAgent = VisionAgents.IsNullOrEmpty() ? null : VisionAgents[0];
 
         //supervisorAgent
         LogToFile.LogPropertiesFieldsOfObject(supervisorAgent.GetComponent<BehaviorParameters>());
@@ -1213,7 +1319,18 @@ public class ProjectSettings : MonoBehaviour, IProjectSettings
         LogToFile.LogPropertiesFieldsOfObject(supervisorAgent.transform.GetComponent<AttentionTimer>());
         if (visionAgent != null)
         {
-            LogToFile.LogPropertiesFieldsOfObject(visionAgent.gameObject.GetComponent<BehaviorParameters>());
+            BehaviorParameters behaviorParameters = visionAgent.gameObject.GetComponent<BehaviorParameters>();
+            LogToFile.LogPropertiesFieldsOfObject(behaviorParameters.BrainParameters);
+            LogToFile.LogPropertiesFieldsOfObject(behaviorParameters);
+
+            RenderTextureSensorComponent renderTextureSensorComponent = visionAgent.gameObject.GetComponent<RenderTextureSensorComponent>();
+
+            if (renderTextureSensorComponent != null)
+            {
+                LogToFile.LogPropertiesFieldsOfObject(renderTextureSensorComponent);
+                LogToFile.LogPropertiesFieldsOfObject(renderTextureSensorComponent.RenderTexture);
+            }
+
             LogToFile.LogPropertiesFieldsOfObject(visionAgent);
         }
     }

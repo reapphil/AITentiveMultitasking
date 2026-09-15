@@ -1,21 +1,22 @@
-using System;
-using System.Collections.Generic;
-using System.IO;
-using UnityEngine;
-using Unity.MLAgents.Actuators;
-using UnityEngine.UI;
-using UnityEngine.Assertions;
-using Newtonsoft.Json;
-using Supervisor;
-using System.Diagnostics;
-using Debug = UnityEngine.Debug;
-using System.Threading;
-using System.Linq;
-using Newtonsoft.Json.Linq;
-using System.ArrayExtensions;
-using static UnityEngine.EventSystems.EventTrigger;
-using System.Collections;
 using Microsoft.CSharp.RuntimeBinder;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using Supervisor;
+using System;
+using System.ArrayExtensions;
+using System.Collections;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using Unity.MLAgents.Actuators;
+using Unity.MLAgents.Policies;
+using UnityEngine;
+using UnityEngine.Assertions;
+using UnityEngine.UI;
+using static UnityEngine.EventSystems.EventTrigger;
+using Debug = UnityEngine.Debug;
 
 //Core functions are separated for testing purpose. MonoBehaviours cannot be created without a gameObject. Therefore, testing those classes is hard.
 //The Humble Object pattern separates the core functionality into an own class which can be created with the help of the new keyword and therefore
@@ -73,7 +74,7 @@ public class BehaviorMeasurementBehavior : MonoBehaviour
     private BehaviorMeasurement _behaviourMeasurement;
 
 
-    private void OnEnable()
+    private void Start()
     {
         if (SaveBehavioralData)
         {
@@ -421,7 +422,8 @@ public class BehaviorMeasurement
                 SupervisorAgent is Supervisor.SupervisorAgentRandom ? ((Supervisor.SupervisorAgentRandom)SupervisorAgent).DecisionRequestIntervalRangeInSeconds : 0,
                 SupervisorAgent.DifficultyIncrementInterval,
                 SupervisorAgent.DecisionPeriod,
-                SupervisorAgent.AdvanceNoticeInSeconds);
+                SupervisorAgent.AdvanceNoticeInSeconds,
+                "SupervisorAgent");
         }
 
         if (_hyperparameters is null)
@@ -814,6 +816,7 @@ public class BehaviorMeasurement
                     UpdateReactionTime(task, timeSinceLastSwitch);
                     _reactionTimeMeasurementCount += 1;
 
+                    Debug.Log($"ATTENTION: {_reactionTimeMeasurementCount}, {SampleSize}");
                     if (_reactionTimeMeasurementCount == SampleSize)
                     {
                         Debug.Log("Max number of samples collected. Quit Application...");

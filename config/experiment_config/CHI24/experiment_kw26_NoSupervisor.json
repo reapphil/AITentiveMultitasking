@@ -1,11 +1,13 @@
 {
 	"ExperimentSettings": {
-		"mode": "GameModeNoSupervisor"
+		"mode": "GameModeNoSupervisor",
+		"startCountdownAt": 5
 	},
 	"performanceMeasurementSettings": {
+		"measurePerformance": false,
 		"maxNumberEpisodes": 5,
 		"minimumScoreForMeasurement": 5,
-		"fileNameForScores": "scores_experiment_kw26_final.csv",
+		"fileNameForScores": "scores_custom_experiment.csv",
 		"playerName": "player1"
 	},
 	"hyperparameters": {
@@ -13,12 +15,13 @@
 		"decisionPeriod": 1,
 		"focusActivePlatform": false,
 		"resetPlatformToIdentity": true,
-		"agentChoice": "Ball3DAgentOptimal",
+		"agentChoice": "Ball3DAgentOptimalHHAI25",
 		"trainSupervisor": false,
 		"trainBallAgent": false,
 		"supervisorModelName": "",
 		"ballAgentModelName": "",
 		"saveBehavioralData": false,
+		"visualTaskQueueChoice": "None",
 		"timeScale": 1,
 		"numberOfPlatforms": 2
 	},

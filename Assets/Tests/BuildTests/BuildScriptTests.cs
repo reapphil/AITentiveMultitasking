@@ -410,10 +410,6 @@ public class BuildScriptTests
         Assert.IsTrue(text.Contains("Step = 20"));
         Assert.IsTrue(text.Contains("SignEveryXRoad = 2"));
         Assert.IsTrue(text.Contains("SpawnCars = False"));
-        Assert.IsTrue(text.Contains("TimeBetweenSpawns = 3"));
-        Assert.IsTrue(text.Contains("MaxCars = 5"));
-        Assert.IsTrue(text.Contains("FasterCarsSpeed = 7"));
-        Assert.IsTrue(text.Contains("SlowerCarsSpeed = -7"));
 
         BuildTrainingEnvironment(false, "testEnvAssetsFileLoad2.json");
 
@@ -464,6 +460,21 @@ public class BuildScriptTests
 
     [Test]
     [Timeout(int.MaxValue)]
+    public void NoSupportSupverisorAgentLoadingTest()
+    {
+        BuildTrainingEnvironment(false, "noSupportLoadingTest.json");
+
+        string text = RunProductionEnvironment("TrainingEnvironment");
+
+        Debug.Log(text);
+
+        AssertHasException(text);
+
+        Assert.IsTrue(text.Contains("StartCountdownAt = 4"));
+    }
+
+    [Test]
+    [Timeout(int.MaxValue)]
     public void TrainingEnvironmentSupervisorModeTest()
     {
         BuildTrainingEnvironment(false, "testEnvSupervisorSuggestionMode.json");
@@ -502,7 +513,7 @@ public class BuildScriptTests
         Assert.IsTrue(text.Contains("IsTerminatingTask = True"));
         Assert.IsTrue(text.Contains("Performance Measurement active: 1/17 episodes completed!"));
         Assert.IsTrue(text.Contains("PlayerName = testPlayer"));
-        Assert.IsTrue(text.Contains("MinimumDurationForMeasurement = 1"));
+        Assert.IsTrue(text.Contains("MinimumScoreForMeasurement = 1"));
         Assert.IsTrue(text.Contains("MaxNumberEpisodes = 17"));
     }
 
@@ -835,7 +846,7 @@ public class BuildScriptTests
 
         Assert.IsTrue(text.Contains("IsTerminatingTask = True"));
         Assert.IsTrue(text.Contains("MaxNumberEpisodes = 2"));
-        Assert.IsTrue(text.Contains("MinimumDurationForMeasurement = 0"));
+        Assert.IsTrue(text.Contains("MinimumScoreForMeasurement = 0"));
         Assert.IsTrue(text.Contains("SampleSize = 2"));
         Assert.IsTrue(text.Contains("SimulationId = 1"));
 

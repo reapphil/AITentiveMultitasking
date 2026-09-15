@@ -1,4 +1,7 @@
 {
+	"performanceMeasurementSettings": {
+		"measurePerformance": false
+	},
 	"behavioralDataCollectionSettings": {
 		"measurePerformance": false,
 		"collectDataForComparison": true,

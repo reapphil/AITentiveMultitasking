@@ -170,10 +170,7 @@ MonoBehaviour:
   <DecisionPeriod>k__BackingField: 4
   <UseVisionAgent>k__BackingField: 0
   <FocusStateSpace>k__BackingField:
-    <VisualElements>k__BackingField:
-    - {fileID: 3529976917283594632}
-    <Camera>k__BackingField: {fileID: 5291413640324835079}
-    <Canvas>k__BackingField: {fileID: 0}
+    rid: 1964656083444695125
   <MaxCarSpeed>k__BackingField: 150
   <ShowProjectedCarPositionOnX>k__BackingField: 0
   <CarController>k__BackingField: {fileID: 6051490072203151051}
@@ -186,6 +183,7 @@ MonoBehaviour:
     <NumberOfSamples>k__BackingField: 0
     <Sigma>k__BackingField: 0
     <SigmaMean>k__BackingField: 0
+    <SigmaMeanDecayFactor>k__BackingField: 0
     <ObservationProbability>k__BackingField: 0
     <NumberOfBins>k__BackingField: 0
     <UseSampleVelocity>k__BackingField: 0
@@ -197,3 +195,13 @@ MonoBehaviour:
   <LogRewardDetails>k__BackingField: 0
   <SpeedText>k__BackingField: {fileID: 1775706290648931062}
   GhostMaterial: {fileID: 2100000, guid: 2354733c3e7525d4abd634ef953b98c0, type: 2}
+  references:
+    version: 2
+    RefIds:
+    - rid: 1964656083444695125
+      type: {class: VisualStateSpace, ns: , asm: Environment}
+      data:
+        <VisualElements>k__BackingField:
+        - {fileID: 3529976917283594632}
+        <Camera>k__BackingField: {fileID: 5291413640324835079}
+        <Canvas>k__BackingField: {fileID: 0}

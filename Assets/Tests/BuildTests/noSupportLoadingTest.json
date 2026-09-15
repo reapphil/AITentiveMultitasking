@@ -1,0 +1,58 @@
+{
+	"ExperimentSettings": {
+		"version": 2,
+		"gamemode": true,
+		"startCountDownAt": 4
+	},
+	"hyperparameters": {
+		"version": 2,
+		"autonomous": false,
+		"supervisorModelName": "",
+		"focusAgentModelName": "",
+		"timeScale": 1,
+		"abcSimulation": false,
+		"saveBehavioralData": false,
+		"focusActiveTask": false,
+		"hideInactiveTasks": false,
+		"useFocusAgent": false,
+		"tasks": [
+			"Ball3DAgentOptimal",
+			"Ball3DAgentOptimal"
+		]
+	},
+	"performanceMeasurementSettings": {
+		"measurePerformance": true,
+		"maxNumberEpisodes": 5,
+		"minimumScoreForMeasurement": 5,
+		"fileNameForScores": "scores_experiment_kw26_final.csv",
+		"playerName": "player1"
+	},
+	"ball3DAgentOptimal": {
+		"autonomous": false,
+		"decisionPeriod": 1,
+		"resetPlatformToIdentity": true,
+		"ballAgentDifficulty": 170,
+		"ballAgentDifficultyDivisionFactor": 1.05,
+		"ballStartingRadius": 1.5,
+		"resetSpeed": 10,
+		"globalDrag": 0.8,
+		"useNegativeDragDifficulty": true,
+		"difficultyIncrementInterval": 5
+	},
+	"supervisorSettings": {
+		"supervisorChoice": "No Support",
+		"vectorObservationSize": 25,
+		"setConstantDecisionRequestInterval": true,
+		"decisionRequestIntervalInSeconds": 0.2,
+		"decisionRequestIntervalRangeInSeconds": 0,
+		"globalDrag": 0.8,
+		"useNegativeDragDifficulty": true,
+		"difficultyIncrementInterval": 5,
+		"decisionPeriod": 5,
+		"advanceNoticeInSeconds": 0.3,
+		"ballAgentDifficulty": 70,
+		"ballAgentDifficultyDivisionFactor": 1,
+		"ballStartingRadius": 0.1,
+		"resetSpeed": 10
+	}
+}

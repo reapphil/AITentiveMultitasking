@@ -65,29 +65,6 @@ public interface ITask
     public int PriorityLastEpisode { get; set; }
 
     /// <summary>
-    /// Is only relevant if the Task implements concepts of CR. Specifies the elements of a task that the focus agent can concentrate on. These 
-    /// elements should be defined within the editor. If there are no visual elements and the task's general focus needs to be determined, add the 
-    /// agent game object as a single entry to the FocusStateSpace. The task's belief state should then be updated accordingly.
-    /// </summary>
-    VisualStateSpace FocusStateSpace { get; set; }
-
-    /// <summary>
-    /// The PixelVisionAgent ignores all objects with the tags defined in this list.
-    /// </summary>
-    List<string> IgnoredTagsForVision { get; }
-
-    /// <summary>
-    /// The PixelVisionAgent also returns objects located behind GameObjects whose tags are included in TransparentTagsForVision.
-    /// </summary>
-    List<string> TransparentTagsForVision { get; }
-
-    /// <summary>
-    /// Is only relevant if the Task implements concepts of CR. If true, the task does consider the focus agent to update its visibility state and 
-    /// effect therefore how the belief state is updated.
-    /// </summary>
-    bool UseVisionAgent { get; set; }
-
-    /// <summary>
     /// Specifies the data that is used to analyze the switching behavior of the user/agent. The ISwitchingData should be extended with state 
     /// information of the task to see e.g. in which condition the user/agent has left the task before switching to another task.
     /// </summary>
@@ -112,12 +89,6 @@ public interface ITask
     Queue<(float, int)> TaskRewardForSupervisorAgent { get; }
 
     /// <summary>
-    /// Returns the reward of the task that should be used to calculate the reward of the focus agent and its associated priority.
-    /// </summary>
-    /// <returns> Reward </returns>
-    Queue<(float, int)> TaskRewardForFocusAgent { get; }
-
-    /// <summary>
     /// Describes the current state of the environment. This information is shown in the VisualTaskQueue.
     /// </summary>
     string StateDescription { get; }
@@ -138,7 +109,7 @@ public interface ITask
     /// `IsTerminatingTask` and therefore of all other tasks. If the task is not a terminal task, the accumulated reward of the task
     /// is reset but the episode of the supervisor agent continues.
     /// </summary>
-    public event Action<ITask, int> OnTermination;
+    public event Action<ITask> OnTermination;
 
     /// <summary>
     /// Must be invoked on action received. This information is used to analyze the switching behavior of the user/agent.

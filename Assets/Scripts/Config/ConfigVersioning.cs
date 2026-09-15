@@ -94,8 +94,12 @@ public class ConfigVersioning
                 return HyperparametersV0ToCurrent(json);
             case Type t when t == typeof(SupervisorSettingsBase):
                 return SupervisorSettingsV0ToCurrent(json);
+            case Type t when t == typeof(ExperimentSettingsBase):
+                return ExperimentSettingsV0ToCurrent(json);
             case Type t when t == typeof(Ball3DAgentHumanCognitionSettings):
                 return Ball3DAgentHumanCognitionSettingsV0ToCurrent(json);
+            case Type t when t == typeof(BehavioralDataCollectionSettingsBase):
+                return BehavioralDataCollectionSettingsV0ToCurrent(json);
             default:
                 try
                 {
@@ -119,6 +123,16 @@ public class ConfigVersioning
         return new() { supervisorSettings, balancingTaskSettings };
     }
 
+    private static List<ISettings> ExperimentSettingsV0ToCurrent(string json)
+    {
+        ExperimentSettingsV0 experimentSettingsV0 = JsonConvert.DeserializeObject<ExperimentSettingsV0>(json);
+
+        ExperimentSettings experimentSettings = ExperimentSettingsV0ToCurrent(experimentSettingsV0);
+        SupervisorSettings supervisorSettings = ExperimentSettingsV0ToSupervisorSettings(experimentSettingsV0);
+
+        return new() { experimentSettings, supervisorSettings };
+    }
+
     private static List<ISettings> Ball3DAgentHumanCognitionSettingsV0ToCurrent(string json)
     {
         Ball3DAgentHumanCognitionSettingsV0 ball3DAgentHumanCognitionSettingsV0 = JsonConvert.DeserializeObject<Ball3DAgentHumanCognitionSettingsV0>(json);
@@ -130,6 +144,18 @@ public class ConfigVersioning
         };
 
         return new() { ball3DAgentHumanCognitionSettings, hyperparameters };
+    }
+
+    private static List<ISettings> BehavioralDataCollectionSettingsV0ToCurrent(string json)
+    {
+        BehavioralDataCollectionSettingsV0 behavioralDataCollectionSettingsV0 = JsonConvert.DeserializeObject<BehavioralDataCollectionSettingsV0>(json);
+
+        BehavioralDataCollectionSettings behavioralDataCollectionSettings = new BehavioralDataCollectionSettings(behavioralDataCollectionSettingsV0);
+        behavioralDataCollectionSettings.numberOfDistanceBins_ballPosition = behavioralDataCollectionSettingsV0.numberOfDistanceBins;
+        behavioralDataCollectionSettings.numberOfBallVelocityBinsPerAxis = behavioralDataCollectionSettingsV0.numberOfBallVelocityBinsPerAxis_BehavioralData;
+        behavioralDataCollectionSettings.numberOfAreaBins = behavioralDataCollectionSettingsV0.numberOfAreaBins_BehavioralData;
+
+        return new() { behavioralDataCollectionSettings };
     }
 
     private static List<ISettings> HyperparametersV0ToCurrent(string json)
@@ -168,6 +194,28 @@ public class ConfigVersioning
         return new SupervisorSettings(supervisorSettings);
     }
 
+    private static ExperimentSettings ExperimentSettingsV0ToCurrent(ExperimentSettingsBase experimentSettings)
+    {
+        experimentSettings.gameMode = ((ExperimentSettingsV0)experimentSettings).gameMode == null ? ((ExperimentSettingsV0)experimentSettings).mode != null : ((ExperimentSettingsV0)experimentSettings).gameMode;
+
+        return new ExperimentSettings(experimentSettings);
+    }
+
+    private static SupervisorSettings ExperimentSettingsV0ToSupervisorSettings(ExperimentSettingsV0 experimentSettingsV0)
+    {
+        switch (experimentSettingsV0.mode)
+        {
+            case "GameModeNoSupervisor":
+                return new() { supervisorChoice = "No Support" };
+            case "GameModeSupervisor":
+                return new() { supervisorChoice = "SupervisorAgentCHI24", mode = "Force" };
+            case "GameModeNotification":
+                return new() { supervisorChoice = "SupervisorAgentCHI24", mode = "Notification" };
+            default:
+                return new() { supervisorChoice = null };
+        }
+    }
+
     private static BalancingTaskSettings SupervisorSettingsV0ToBalancingTaskSettings(SupervisorSettingsV0 supervisorSettingsV0)
     {
         BalancingTaskSettings balancingTaskSettings = new BalancingTaskSettings()
@@ -178,7 +226,8 @@ public class ConfigVersioning
             ballAgentDifficultyDivisionFactor = supervisorSettingsV0.ballAgentDifficultyDivisionFactor,
             ballStartingRadius = supervisorSettingsV0.ballStartingRadius,
             resetSpeed = supervisorSettingsV0.resetSpeed,
-            resetPlatformToIdentity = true
+            resetPlatformToIdentity = true,
+            isTerminatingTask = true
         };
 
         return balancingTaskSettings;

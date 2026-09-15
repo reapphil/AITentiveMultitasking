@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Unity.MLAgents;
@@ -93,6 +94,12 @@ public class TypingAgentHumanCognitionSimple : TypingAgentHumanCognition
         }
     }
 
+
+    protected new void Awake()
+    {
+        base.Awake();
+        InitDebugOverlay();
+    }
 
     protected override Vector2 GetFingerVelocity(ActionBuffers actionBuffers)
     {
@@ -217,5 +224,16 @@ public class TypingAgentHumanCognitionSimple : TypingAgentHumanCognition
         }
 
         return new List<char>(uniqueChars);
+    }
+
+    private void InitDebugOverlay()
+    {
+        ScreenDebugOverlay.SetValues(new Dictionary<string, Func<object>>
+        {
+            ["CurrentObservedObjects"] = () => string.Join(", ",
+                GetPixelVisionAgent() != null
+                    ? GetPixelVisionAgent().ObjectsAtGaze.Select(obj => obj.name)
+                    : Enumerable.Empty<string>())
+        });
     }
 }

@@ -40,16 +40,14 @@
 		"numberOfSamples": 40,
 		"sigma": 0.3,
 		"sigmaMean": 0.05,
-		"updatePeriode": 0.3,
+		"updatePeriod": 0.3,
 		"observationProbability": 0.9,
 		"constantReactionTime": 0.2,
 		"oldDistributionPersistenceTime": 0.6,
 		"fullVision": false
 	},
-	"behavioralDataCollectionSettings": {
-		"measurePerformance": true,
-	},
 	"performanceMeasurementSettings": {
+		"measurePerformance": true,
 		"maxNumberEpisodes": 17,
 		"minimumScoreForMeasurement": 1,
 		"fileNameForScores": "test.csv",

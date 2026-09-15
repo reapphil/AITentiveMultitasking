@@ -290,7 +290,7 @@ public class FocusAgent : VisionAgent
     {
         Tuple<int, int> result;
 
-        List<VisualStateSpace> focusableObjects = CRUtil.GetFocusableObjectsSingleView(Tasks);
+        List<VisualStateSpace> focusableObjects = CRUtil.GetFocusableObjectsSingleView(Tasks).Cast<VisualStateSpace>().ToList();
         int actionIndex = action;
 
         foreach (VisualStateSpace visualStateSpace in focusableObjects)
@@ -335,7 +335,7 @@ public class FocusAgent : VisionAgent
 
             if (task.GetType().GetInterfaces().Contains(typeof(ICRTask)))
             {
-                VisualStateSpace visualStateSpace = ((ICRTask)task).FocusStateSpace;
+                VisualStateSpace visualStateSpace = (VisualStateSpace)((ICRTask)task).FocusStateSpace;
 
                 if (visualStateSpace.VisualElements.Count > 1)
                 {

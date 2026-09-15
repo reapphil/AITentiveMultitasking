@@ -12,16 +12,17 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 64eb6f0041ce91e4dada033ebe7455bc, type: 3}
   m_Name: ScenarioTest2
   m_EditorClassIdentifier: 
-  IsDeterministicScenario: 0
-  ScenarioDistance: 5000
-  MinSpeed: 100
-  MaxSpeed: 150
-  Step: 10
-  SignEveryXRoad: 1
-  SpawnCars: 1
-  TimeBetweenSpawns: 5
-  MaxCars: 10
-  FasterCarsSpeed: 10
-  SlowerCarsSpeed: -10
-  AgentActive: 0
-  WritePerformanceLog: 1
+  <IsDeterministicScenario>k__BackingField: 0
+  <ScenarioDistance>k__BackingField: 5000
+  <IsRandomScenario>k__BackingField: 1
+  <MinSpeed>k__BackingField: 100
+  <MaxSpeed>k__BackingField: 150
+  <Step>k__BackingField: 10
+  <Speeds>k__BackingField: 
+  <TargetLanes>k__BackingField: 
+  <SignEveryXRoad>k__BackingField: 1
+  <SpawnCars>k__BackingField: 1
+  <TimeBetweenSpawns>k__BackingField: 5
+  <MaxCars>k__BackingField: 10
+  <FasterCarsSpeed>k__BackingField: 10
+  <SlowerCarsSpeed>k__BackingField: -10

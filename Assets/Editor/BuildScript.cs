@@ -1,10 +1,11 @@
-using UnityEditor;
-using UnityEngine;
-using UnityEditor.Build.Reporting;
-using System;
-using System.IO;
 using NUnit.Framework;
+using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using UnityEditor;
+using UnityEditor.Build.Reporting;
+using UnityEngine;
 
 
 public class BuildScript
@@ -14,10 +15,10 @@ public class BuildScript
 
     public static void BuildTrainingEnvironment()
     {
-        IsDevelopmentBuild = true;
-
         List<string> args = APIHelper.GetArgs();
         string confFile = args[0];
+
+        IsDevelopmentBuild = IsDevelopmentBuild || args.Any(arg => arg.Contains("develop", StringComparison.OrdinalIgnoreCase));
 
         string[] parts = confFile.Split('.');
         Assert.AreEqual("json", parts[parts.Length - 1]);
@@ -190,7 +191,8 @@ public class BuildScript
 
         if (IsDevelopmentBuild)
         {
-            buildPlayerOptions.options |= BuildOptions.Development;
+            //buildPlayerOptions.options |= BuildOptions.Development;
+            buildPlayerOptions.options |= BuildOptions.Development | BuildOptions.AllowDebugging;
         }
 
         buildPlayerOptions.scenes = new[] { Path.Combine("Assets", "Scenes", "SupervisorML.unity") };
@@ -241,6 +243,13 @@ public class BuildScript
 
         BuildReport report = BuildPipeline.BuildPlayer(buildPlayerOptions);
         BuildSummary summary = report.summary;
+
+        File.Copy(
+            Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Unity", "Editor", "Editor.log"),
+            Path.Combine("Logs", "LogFileBuild_Code.txt"),
+            true);
 
         return summary;
     }

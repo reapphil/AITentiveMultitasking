@@ -31,9 +31,15 @@ public class CameraCaptureInfo
 }
 
 
-[DefaultExecutionOrder(-10000)]
+[DefaultExecutionOrder(10000)]
 public class PixelVisionAgent : VisionAgent, IPixelVisionAgent
 {
+    private class DetailedVisionColliderInfo
+    {
+        public Renderer Renderer;
+        public MeshCollider Collider;
+    }
+
     //[field: SerializeField]
     //public bool TrainingMode { get; set; } = false;
 
@@ -49,7 +55,7 @@ public class PixelVisionAgent : VisionAgent, IPixelVisionAgent
     [field: SerializeField, Tooltip("Adds embeddings of the observed objects to observation space if true."), ProjectAssign]
     public bool UseEmbeddings { get; set; } = false;
 
-    [field: SerializeField, Tooltip("Adds embeddings of the observed objects to observation space if true."), ProjectAssign]
+    [field: SerializeField, Tooltip("When set to true, ((ICRTask)task).AddBeliefObservationsToSensor of all tasks are added to the state space."), ProjectAssign]
     public bool PixelOnlyMode { get; set; } = false;
 
     [field: SerializeField, Tooltip("When set to true, objects detected within the fovea will appear in yellow."), ProjectAssign]
@@ -64,9 +70,22 @@ public class PixelVisionAgent : VisionAgent, IPixelVisionAgent
     [field: SerializeField, Tooltip("Determines if UI elements should be detected by the gaze."), ProjectAssign]
     public bool DetectUIObjectsInFovea { get; set; } = false;
 
-    private float _visionColliderRefreshTimer = 0f;
+    [field: SerializeField, Tooltip("Number of frames that will be stacked before being fed to the neural network."), ProjectAssign]
+    public int ObservationStacks { get; set; } = 4;
 
-    public List<GameObject> ObjectsAtGaze { get; private set; }
+    [field: SerializeField, Tooltip("Number of states that will be stacked before being fed to the neural network."), ProjectAssign]
+    public int StackedVectors { get; set; } = 4;
+
+    [field: SerializeField, Tooltip("Size (x) of the render texture in pixels."), ProjectAssign]
+    public int RenderTextureSizeX { get; set; } = 160;
+
+    [field: SerializeField, Tooltip("Size (y) of the render texture in pixels."), ProjectAssign]
+    public int RenderTextureSizeY { get; set; } = 90;
+
+    [field: SerializeField, Tooltip("Uses persistent task IDs to add stable task-type observations for transfer learning across different task configurations."), ProjectAssign]
+    public bool UseTaskManager { get; set; } = false;
+
+    public List<GameObject> ObjectsAtGaze { get; protected set; }
 
     public ITask FocusedTask
     {
@@ -76,61 +95,84 @@ public class PixelVisionAgent : VisionAgent, IPixelVisionAgent
         }
     }
 
-    [field: SerializeField]
-    private RenderTextureSensorComponent[] _renderTextureSensors;
 
     [field: SerializeField]
-    private Shader _foveatedShader;
+    protected RenderTextureSensorComponent[] _renderTextureSensors;
 
     [field: SerializeField]
-    private CameraCaptureInfo[] _cameraInfos;
+    protected Shader _foveatedShader;
 
     [field: SerializeField]
-    private List<RenderTexture> _foveatedRT;
+    protected CameraCaptureInfo[] _cameraInfos;
 
     [field: SerializeField]
-    private List<RenderTexture> _rawRT;
+    protected List<RenderTexture> _foveatedRT;
+
+    [field: SerializeField]
+    protected List<RenderTexture> _rawRT;
 
     [SerializeField]
-    private int MaxPhysicsHitsPerGazeRay = 8;
+    protected int MaxPhysicsHitsPerGazeRay = 8;
 
     [SerializeField]
-    private int MinRaycastsPerJob = 4;
+    protected int MinRaycastsPerJob = 4;
+
+
+    protected Vector2Int _gazePixelPosition;
+
+    protected Vector2 _currentInput;
+
+    protected GameObject _dot;
+
+    protected Canvas _overlayCanvas;
+
+    protected GameObject _canvasGO;
+
+    protected PointerEventData _pointerEventData;
+
+    protected EventSystem _eventSystem;
+
+    protected float _decisionRequestTime = 0.0f;
+
+    protected float _decisionRequestTimer = 0.0f;
+
+    protected bool _updateVision = false;
+
+    protected const int VISIONLAYER = 31;
+
+
+    private GazeMarkerManager _gazeMarkerManager;
+
+    private float _visionColliderRefreshTimer = 0f;
 
     private NativeArray<RaycastCommand> _gazeRayCommands;
     private NativeArray<RaycastHit> _gazeRayResults;
 
     private readonly List<Vector2Int> _gazeSamplePositions = new();
 
-    private PythonEmbeddingManager _pythonEmbeddingManager;
+    private readonly List<Renderer> _visionRenderers = new();
+
+    private readonly List<DetailedVisionColliderInfo> _detailedVisionColliders = new();
+
+    private readonly Dictionary<Collider, Renderer> _visionColliderRenderers = new();
+
+    private Ray[] _gazeRays;
+
+    HashSet<string> _transparentTags;
+
+    protected PythonEmbeddingManager _pythonEmbeddingManager;
 
     private Material _foveatedMaterial;
 
+    private Vector2 _targetGazeUV;
+
     private Vector2 _gazeUV;
 
-    private Vector2Int _gazePixelPosition;
+    private Vector2Int _targetGazePixelPosition;
 
-    private Vector2Int _previousGazePixelPosition;
+    private Vector2Int _previousTargetGazePixelPosition;
 
-    private Vector2 _currentInput;
-
-    private GameObject _dot;
-
-    private Canvas _overlayCanvas;
-
-    private List<GameObject> _targetMarkers;
-
-    private GameObject _canvasGO;
-
-    private PointerEventData _pointerEventData;
-
-    private EventSystem _eventSystem;
-
-    private float _decisionRequestTime = 0.0f;
-
-    private float _decisionRequestTimer = 0.0f;
-
-    private const int VISIONLAYER = 31;
+    private Transform _visionCollidersRoot;
 
 
     public void OnMove(InputValue value)
@@ -141,20 +183,24 @@ public class PixelVisionAgent : VisionAgent, IPixelVisionAgent
     public override void Initialize()
     {
         ObjectsAtGaze = new();
+        _transparentTags = GetTransparentVisionTags();
 
         //InitCameras();
         base.Initialize(); // let ML-Agents discover them
-        FocusableObjects = CRUtil.GetFocusableGameObjectsOfTasks(TasksProjectSettingsOrdering.ToList()); //override task ordering of VisionAgent
+        FocusableObjects = CRUtil.GetFocusableGameObjectsOfTasks(TasksProjectSettingsOrdering.ToList()).Cast<VisualStateSpace>().ToList(); //override task ordering of VisionAgent
         _pythonEmbeddingManager = GetComponent<PythonEmbeddingManager>();
     }
 
 
     public override void CollectObservations(VectorSensor sensor)
     {
-        int index = TaskManager.Instance.GetTaskIndex(FocusedTask.GetType().Name);
-        int maxTasks = TaskManager.Instance.MaxTasks;
+        if (UseTaskManager)
+        {
+            int index = TaskManager.Instance.GetTaskIndex(FocusedTask.GetType().Name);
+            int maxTasks = TaskManager.Instance.MaxTasks;
 
-        sensor.AddOneHotObservation(index, maxTasks);
+            sensor.AddOneHotObservation(index, maxTasks);
+        }
 
         if (!PixelOnlyMode)
         {
@@ -182,6 +228,8 @@ public class PixelVisionAgent : VisionAgent, IPixelVisionAgent
         {
             CollectEmbeddings(sensor);
         }
+
+        sensor.AddObservation(_targetGazePixelPosition);
     }
 
     public override void OnActionReceived(ActionBuffers actionBuffers)
@@ -195,16 +243,16 @@ public class PixelVisionAgent : VisionAgent, IPixelVisionAgent
         _decisionRequestTime = Mathf.Max(encodingTime, saccadeTime);
 
         _currentTaskIndex = actionBuffers.DiscreteActions[0];
-        _gazePixelPosition = GetGazePixelOffset(absoluteGaze);
+        _targetGazePixelPosition = GetGazePixelOffset(absoluteGaze);
         //Debug.Log("_gazePixelPosition: " + _gazePixelPosition + "; _previousGazePixelPosition" + _previousGazePixelPosition + "; absoluteGaze: " + absoluteGaze);
-        _gazeUV = absoluteGaze;
+        _targetGazeUV = absoluteGaze;
 
-        if (_previousGazePixelPosition == _gazePixelPosition)
+        if (_previousTargetGazePixelPosition == _targetGazePixelPosition)
         {
             return;
         }
 
-        _previousGazePixelPosition = _gazePixelPosition;
+        _previousTargetGazePixelPosition = _targetGazePixelPosition;
         //Debug.Log($"GameObject at gaze position {_gazePixelPosition} ({absoluteGaze}) after moving for {_decisionRequestTime} s: {string.Join(", ", GetGameObjectsInFovealArea().Select(go => go.name))}");
     }
 
@@ -298,6 +346,19 @@ public class PixelVisionAgent : VisionAgent, IPixelVisionAgent
         }
     }
 
+    public void UpdateCameras()
+    {
+        Vector2Int renderTextureSize = new(RenderTextureSizeX, RenderTextureSizeY);
+
+        for (int i = 0; i < _cameraInfos.Length; i++)
+        {
+            Debug.Log($"UpdateCameras: {_cameraInfos[i].RawRenderTexture}; {_cameraInfos[i].FoveatedRenderTexture}; {_renderTextureSensors[i]}");
+            ResizeRenderTexture(_cameraInfos[i].RawRenderTexture, renderTextureSize);
+            ResizeRenderTexture(_cameraInfos[i].FoveatedRenderTexture, renderTextureSize);
+            _renderTextureSensors[i].ObservationStacks = ObservationStacks;
+        }
+    }
+
     public void DisposeSpawnedCameras()
     {
         if (_cameraInfos.IsNullOrEmpty()) { return; }
@@ -333,6 +394,14 @@ public class PixelVisionAgent : VisionAgent, IPixelVisionAgent
                 DestroyImmediate(t.gameObject);
             }
         }
+    }
+
+    public override void LoadEnvironmentVariables()
+    {
+        ObservationStacks = Mathf.RoundToInt(EnvironmentParameters.GetWithDefault("pixel_observation_stacks", ObservationStacks));
+        StackedVectors = Mathf.RoundToInt(EnvironmentParameters.GetWithDefault("pixel_stacked_vectors", StackedVectors));
+        RenderTextureSizeX = Mathf.RoundToInt(EnvironmentParameters.GetWithDefault("pixel_render_texture_size_x", RenderTextureSizeX));
+        RenderTextureSizeY = Mathf.RoundToInt(EnvironmentParameters.GetWithDefault("pixel_render_texture_size_y", RenderTextureSizeY));
     }
 
 
@@ -377,8 +446,11 @@ public class PixelVisionAgent : VisionAgent, IPixelVisionAgent
 
     private RenderTexture CreateRenderTexture(int index, List<RenderTexture> renderTextures, string name)
     {
+        Vector2Int renderTextureSize = new(RenderTextureSizeX, RenderTextureSizeY);
+
         if (index < renderTextures.Count)
         {
+            ResizeRenderTexture(renderTextures[index], renderTextureSize);
             return renderTextures[index];
         }
 
@@ -390,6 +462,7 @@ public class PixelVisionAgent : VisionAgent, IPixelVisionAgent
         if (existingRT != null)
         {
             renderTextures.Add(existingRT);
+            ResizeRenderTexture(existingRT, renderTextureSize);
             return existingRT;
         }
 
@@ -409,6 +482,7 @@ public class PixelVisionAgent : VisionAgent, IPixelVisionAgent
 
         // 4. Load it properly from Resources and add it
         RenderTexture loadedRT = Resources.Load<RenderTexture>(rtName);
+        ResizeRenderTexture(loadedRT, renderTextureSize);
         renderTextures.Add(loadedRT);
 
         return loadedRT;
@@ -417,9 +491,19 @@ public class PixelVisionAgent : VisionAgent, IPixelVisionAgent
 #endif
     }
 
+    private void ResizeRenderTexture(RenderTexture rt, Vector2Int size)
+    {
+        rt.Release();
+
+        rt.width = size.x;
+        rt.height = size.y;
+
+        rt.Create();
+    }
+
     private Tuple<float, float> CaclulateEncodingTimes(int targetTextureIndex, Vector2 absoluteGaze)
     {
-        float distance = CalculateDistanceBetweenPositions(targetTextureIndex, _gazePixelPosition, GetGazePixelOffset(absoluteGaze));
+        float distance = CalculateDistanceBetweenPositions(targetTextureIndex, _targetGazePixelPosition, GetGazePixelOffset(absoluteGaze));
 
         float eccentricity = VisualDistance(distance);
         float encodingTime = CalculateEMMAEncodingTime(eccentricity);
@@ -470,11 +554,11 @@ public class PixelVisionAgent : VisionAgent, IPixelVisionAgent
         _gazeSamplePositions.Clear();
 
         // Center point first.
-        _gazeSamplePositions.Add(_gazePixelPosition);
+        _gazeSamplePositions.Add(_targetGazePixelPosition);
 
         int fovealRadiusPixels = (int)GetFovealRadiusPixel(1);
         List<Vector2Int> spiralSamples = GenerateFovealSamplePositions(
-            _gazePixelPosition,
+            _targetGazePixelPosition,
             SampleCount,
             fovealRadiusPixels
         );
@@ -505,14 +589,28 @@ public class PixelVisionAgent : VisionAgent, IPixelVisionAgent
             return;
         }
 
+        PrepareGazeRaycasts(rayCount);
+        ExecuteGazeRaycasts();
+
+        for (int rayIndex = 0; rayIndex < rayCount; rayIndex++)
+        {
+            ProcessGazeRay(rayIndex, objectsInFovea);
+        }
+    }
+
+    private void PrepareGazeRaycasts(int rayCount)
+    {
         EnsureRaycastBuffers(rayCount);
+        EnsureGazeRayBuffer(rayCount);
+
+        // DetailedVisionMesh colliders are separate collider proxies,
+        // so update them before performing the raycasts.
+        SyncDetailedVisionColliders();
 
         Camera displayCam = _cameraInfos[_currentTaskIndex].DisplayCamera;
 
-        int mask = 1 << VISIONLAYER;
-
         QueryParameters queryParameters = new QueryParameters(
-            layerMask: mask,
+            layerMask: 1 << VISIONLAYER,
             hitMultipleFaces: false,
             hitTriggers: QueryTriggerInteraction.Collide,
             hitBackfaces: true
@@ -523,9 +621,9 @@ public class PixelVisionAgent : VisionAgent, IPixelVisionAgent
             Vector2 viewport = GetGazeViewport(_gazeSamplePositions[i]);
             Ray ray = displayCam.ViewportPointToRay(viewport);
 
-            //Debug.DrawRay(ray.origin, ray.direction * 10f, Color.green, 1f);
-
-            //Debug.Log($"backoff: {backoff}");
+            // Store the ray because we need the same ray later
+            // for Renderer.bounds.IntersectRay().
+            _gazeRays[i] = ray;
 
             _gazeRayCommands[i] = new RaycastCommand(
                 from: ray.origin,
@@ -534,7 +632,10 @@ public class PixelVisionAgent : VisionAgent, IPixelVisionAgent
                 distance: 1000f
             );
         }
+    }
 
+    private void ExecuteGazeRaycasts()
+    {
         JobHandle handle = RaycastCommand.ScheduleBatch(
             _gazeRayCommands,
             _gazeRayResults,
@@ -544,56 +645,181 @@ public class PixelVisionAgent : VisionAgent, IPixelVisionAgent
         );
 
         handle.Complete();
+    }
 
-        List<string> transparentTags = Tasks
+    private HashSet<string> GetTransparentVisionTags()
+    {
+        return Tasks
             .DistinctBy(x => x.GetType())
+            .OfType<ICRTask>()
             .SelectMany(x => x.TransparentTagsForVision)
-            .ToList();
+            .ToHashSet();
+    }
 
-        for (int rayIndex = 0; rayIndex < rayCount; rayIndex++)
+    private void ProcessGazeRay(int rayIndex, HashSet<GameObject> objectsInFovea)
+    {
+        Ray ray = _gazeRays[rayIndex];
+
+        GameObject closestOpaqueObject = null;
+        float closestOpaqueDistance = float.MaxValue;
+
+        List<(GameObject gameObject, float distance)> transparentHits = new();
+
+        FindPhysicsHits(
+            rayIndex,
+            transparentHits,
+            ref closestOpaqueObject,
+            ref closestOpaqueDistance
+        );
+
+        FindRendererHits(
+            ray,
+            transparentHits,
+            ref closestOpaqueObject,
+            ref closestOpaqueDistance
+        );
+
+        AddVisibleHits(
+            objectsInFovea,
+            transparentHits,
+            closestOpaqueObject,
+            closestOpaqueDistance
+        );
+    }
+
+    private void FindPhysicsHits(int rayIndex, List<(GameObject gameObject, float distance)> transparentHits, ref GameObject closestOpaqueObject, ref float closestOpaqueDistance)
+    {
+        int resultStart = rayIndex * MaxPhysicsHitsPerGazeRay;
+
+        for (int hitIndex = 0; hitIndex < MaxPhysicsHitsPerGazeRay; hitIndex++)
         {
-            int resultStart = rayIndex * MaxPhysicsHitsPerGazeRay;
+            RaycastHit hit = _gazeRayResults[resultStart + hitIndex];
 
-            RaycastHit closestHit = default;
-            float closestDistance = float.MaxValue;
-            GameObject go;
-
-            for (int hitIndex = 0; hitIndex < MaxPhysicsHitsPerGazeRay; hitIndex++)
+            if (hit.collider == null)
             {
-                RaycastHit hit = _gazeRayResults[resultStart + hitIndex];
-
-                // Unity docs: stop at the first invalid result for this ray.
-                if (hit.collider == null)
-                {
-                    break;
-                }
-
-                if (transparentTags.Contains(hit.collider.tag))
-                {
-                    go = hit.collider.gameObject;
-
-                    objectsInFovea.Add(go);
-                    objectsInFovea.UnionWith(go.GetAllParents("SpawnContainer"));
-                    continue;
-                }
-
-                if (hit.distance < closestDistance)
-                {
-                    closestDistance = hit.distance;
-                    closestHit = hit;
-                }
+                break;
             }
 
-            if (closestHit.collider == null)
+            GameObject hitObject = GetVisionObjectForCollider(hit.collider);
+            if (hitObject == null)
             {
                 continue;
             }
 
-            go = closestHit.collider.gameObject;
-
-            objectsInFovea.Add(go);
-            objectsInFovea.UnionWith(go.GetAllParents("SpawnContainer"));
+            AddHit(hitObject, hit.distance, transparentHits, ref closestOpaqueObject, ref closestOpaqueDistance);
         }
+    }
+
+    private void FindRendererHits( Ray ray, List<(GameObject gameObject, float distance)> transparentHits, ref GameObject closestOpaqueObject, ref float closestOpaqueDistance)
+    {
+        for (int i = 0; i < _visionRenderers.Count; i++)
+        {
+            Renderer rend = _visionRenderers[i];
+
+            if (rend == null ||
+                !rend.enabled ||
+                !rend.gameObject.activeInHierarchy)
+            {
+                continue;
+            }
+
+            // Detailed meshes are already handled by their accurate MeshCollider.
+            if (rend.CompareTag("DetailedVisionMesh"))
+            {
+                continue;
+            }
+
+            if (!rend.bounds.IntersectRay(ray, out float distance))
+            {
+                continue;
+            }
+
+            AddHit(rend.gameObject, distance, transparentHits, ref closestOpaqueObject, ref closestOpaqueDistance);
+        }
+    }
+
+    private void AddHit(GameObject hitObject, float distance, List<(GameObject gameObject, float distance)> transparentHits, ref GameObject closestOpaqueObject, ref float closestOpaqueDistance)
+    {
+        if (_transparentTags.Contains(hitObject.tag))
+        {
+            transparentHits.Add((hitObject, distance));
+            return;
+        }
+
+        if (distance < closestOpaqueDistance)
+        {
+            closestOpaqueDistance = distance;
+            closestOpaqueObject = hitObject;
+        }
+    }
+
+    private void AddVisibleHits(HashSet<GameObject> objectsInFovea, List<(GameObject gameObject, float distance)> transparentHits, GameObject closestOpaqueObject, float closestOpaqueDistance)
+    {
+        foreach ((GameObject gameObject, float distance) in transparentHits)
+        {
+            if (distance <= closestOpaqueDistance)
+            {
+                AddObservedObject(objectsInFovea, gameObject);
+            }
+        }
+
+        if (closestOpaqueObject != null)
+        {
+            AddObservedObject(objectsInFovea, closestOpaqueObject);
+        }
+    }
+
+    private void EnsureGazeRayBuffer(int rayCount)
+    {
+        if (_gazeRays == null || _gazeRays.Length != rayCount)
+        {
+            _gazeRays = new Ray[rayCount];
+        }
+    }
+
+    private void AddObservedObject(HashSet<GameObject> objectsInFovea, GameObject gameObject)
+    {
+        objectsInFovea.Add(gameObject);
+        objectsInFovea.UnionWith(gameObject.GetAllParents("SpawnContainer"));
+    }
+
+    private GameObject GetVisionObjectForCollider(Collider collider)
+    {
+        if (_visionColliderRenderers.TryGetValue(collider, out Renderer renderer) && renderer != null)
+        {
+            return renderer.gameObject;
+        }
+
+        return collider.gameObject;
+    }
+
+    private void SyncDetailedVisionColliders()
+    {
+        for (int i = _detailedVisionColliders.Count - 1; i >= 0; i--)
+        {
+            DetailedVisionColliderInfo info = _detailedVisionColliders[i];
+
+            if (info.Renderer == null || info.Collider == null)
+            {
+                if (info.Collider != null)
+                {
+                    _visionColliderRenderers.Remove(info.Collider);
+                }
+
+                _detailedVisionColliders.RemoveAt(i);
+                continue;
+            }
+
+            Transform source = info.Renderer.transform;
+            Transform target = info.Collider.transform;
+
+            target.SetPositionAndRotation(source.position, source.rotation);
+            target.localScale = source.lossyScale;
+        }
+
+        // The detailed colliders are separate from the moving Rigidbody hierarchy,
+        // so synchronize their current transforms immediately before the raycast.
+        Physics.SyncTransforms();
     }
 
     private void EnsureRaycastBuffers(int rayCount)
@@ -639,25 +865,17 @@ public class PixelVisionAgent : VisionAgent, IPixelVisionAgent
         }
 
         RenderTexture current = _cameraInfos[0].FoveatedRenderTexture;
-        _gazePixelPosition = _previousGazePixelPosition = new Vector2Int(0, 0);
+        _targetGazePixelPosition = _previousTargetGazePixelPosition = _gazePixelPosition = new Vector2Int(0, 0);
         //CreateGazeCanvas();
         CreateGazeOverlay();
-        _targetMarkers = new();
         _supervisorAgent = SupervisorAgent.GetSupervisor();
+
+        // Build the initial renderer cache and detailed occlusion meshes immediately.
+        AddVisionColliders();
     }
 
     private void FixedUpdate()
     {
-        if (ShowFocusedObject)
-        {
-            if (ShowPerceivedObjects)
-            {
-                UpdateTargetMarkers();
-            }
-
-            UpdateDotPosition();
-        }
-
         if (IsPaused)
         {
             ObjectsAtGaze.Clear();
@@ -677,16 +895,48 @@ public class PixelVisionAgent : VisionAgent, IPixelVisionAgent
 
         if (_decisionRequestTimer > _decisionRequestTime)
         {
-            ObjectsAtGaze = GetGameObjectsInFovealArea();
-            //Debug.Log(string.Join(", ", ObjectsAtGaze.Where(obj => obj != null).Select(obj => obj.name)));
-            EncodeLegacy();
-
-            SetReward(GetReward());
-            UpdateFoveatedBlur();
-
-            RequestDecision();
-            _decisionRequestTimer = IsHeuristicMode() ? _decisionRequestTimer : 0;
+            _updateVision = true;
         }
+    }
+
+    private void LateUpdate()
+    {
+        if (IsPaused)
+        {
+            return;
+        }
+
+        if (ShowFocusedObject)
+        {
+            UpdateDotPosition();
+
+            if (ShowPerceivedObjects)
+            {
+                UpdateTargetMarkers();
+            }
+            else
+            {
+                _gazeMarkerManager.HideMarkers();
+            }
+        }
+
+        if (!_updateVision)
+        {
+            return;
+        }
+
+        _gazePixelPosition = _targetGazePixelPosition;
+        _gazeUV = _targetGazeUV;
+        // Keep perception and visualization on the same current camera/transform state.
+        ObjectsAtGaze = GetGameObjectsInFovealArea();
+
+        EncodeLegacy();
+        SetReward(GetReward());
+        UpdateFoveatedBlur();
+
+        RequestDecision();
+        _decisionRequestTimer = IsHeuristicMode() ? _decisionRequestTimer : 0;
+        _updateVision = false;
     }
 
     private void UpdateFoveatedBlur()
@@ -708,7 +958,7 @@ public class PixelVisionAgent : VisionAgent, IPixelVisionAgent
 
     private void ApplyFoveatedVisionEffect(CameraCaptureInfo info, float radius)
     {
-        info.FoveatedVisionEffect.GazeUV = GetGazeViewport(_gazePixelPosition);
+        info.FoveatedVisionEffect.GazeUV = GetGazeViewport(_targetGazePixelPosition);
         info.FoveatedVisionEffect.FovealRadius = radius;
 
         RenderTexture rawRT = info.RawRenderTexture;
@@ -733,152 +983,112 @@ public class PixelVisionAgent : VisionAgent, IPixelVisionAgent
 
     private void UpdateTargetMarkers()
     {
-        if (ObjectsAtGaze == null)
-        {
-            return;
-        }
+        Camera camera = _cameraInfos[_currentTaskIndex].DisplayCamera;
 
-        _targetMarkers.ForEach(x => Destroy(x));
-        _targetMarkers.Clear();
-
-        for (int i = 0; i < ObjectsAtGaze.Count; i++)
-        {
-            GameObject target = ObjectsAtGaze[i];
-            if (!target)
-            {
-                continue;
-            }
-
-            Camera displayCam = _cameraInfos[_currentTaskIndex].DisplayCamera;
-
-            Bounds bounds;
-
-            // Try Renderer
-            Renderer rend = target.GetComponentInParent<Renderer>();
-            if (rend != null)
-            {
-                bounds = rend.bounds;
-            }
-            else
-            {
-                // Try Collider
-                Collider coll = target.GetComponentInParent<Collider>();
-                if (coll != null)
-                {
-                    bounds = coll.bounds;
-                }
-                else
-                {
-                    // Fallback: create small bounds around transform
-                    bounds = new Bounds(target.transform.position, Vector3.one * 0.1f);
-                }
-            }
-
-            // Project world bounds to screen corners
-            Vector3[] worldCorners = new Vector3[8];
-            Vector3 extents = bounds.extents;
-            Vector3 center = bounds.center;
-
-            worldCorners[0] = center + new Vector3(-extents.x, -extents.y, -extents.z);
-            worldCorners[1] = center + new Vector3(-extents.x, -extents.y, extents.z);
-            worldCorners[2] = center + new Vector3(-extents.x, extents.y, -extents.z);
-            worldCorners[3] = center + new Vector3(-extents.x, extents.y, extents.z);
-            worldCorners[4] = center + new Vector3(extents.x, -extents.y, -extents.z);
-            worldCorners[5] = center + new Vector3(extents.x, -extents.y, extents.z);
-            worldCorners[6] = center + new Vector3(extents.x, extents.y, -extents.z);
-            worldCorners[7] = center + new Vector3(extents.x, extents.y, extents.z);
-
-            Vector2 min = new Vector2(float.MaxValue, float.MaxValue);
-            Vector2 max = new Vector2(float.MinValue, float.MinValue);
-
-            foreach (var corner in worldCorners)
-            {
-                Vector3 screenCorner = displayCam.WorldToScreenPoint(corner);
-                if (screenCorner.z < 0) continue; // Skip corners behind camera
-
-                min = Vector2.Min(min, screenCorner);
-                max = Vector2.Max(max, screenCorner);
-            }
-
-            if (min.x == float.MaxValue) continue; // All corners behind camera
-
-            Vector2 screenCenter = (min + max) / 2f;
-            Vector2 size = max - min;
-
-            RectTransformUtility.ScreenPointToLocalPointInRectangle(
-                _overlayCanvas.GetComponent<RectTransform>(),
-                screenCenter,
-                displayCam,
-                out Vector2 localPoint
-            );
-
-            GameObject targetMarker = CreateTargetMarker(localPoint, size);
-            _targetMarkers.Add(targetMarker);
-        }
+        _gazeMarkerManager.UpdateMarkers(
+            ObjectsAtGaze,
+            camera
+        );
     }
 
+    /// <summary>
+    /// Refreshes renderers used for gaze detection and creates accurate
+    /// MeshColliders for objects tagged as DetailedVisionMesh.
+    /// </summary>
     private void AddVisionColliders()
     {
-        // 1) figure out which tags to skip
         List<string> ignoreTags = Tasks
             .DistinctBy(x => x.GetType())
+            .OfType<ICRTask>()
             .SelectMany(x => x.IgnoredTagsForVision)
             .ToList();
 
-        // 2) gather all renderers you care about
-        var renderers = GameObject
+        List<Renderer> renderers = GameObject
             .FindObjectsByType<Renderer>(FindObjectsSortMode.None)
             .Where(r =>
                 r.enabled &&
                 r.gameObject.activeInHierarchy &&
-                r.isVisible &&
                 !ignoreTags.Contains(r.tag) &&
                 r.sharedMaterial != null &&
-                r.transform.Find("VisionCollider") == null &&
                 (!r.sharedMaterial.HasProperty("_Color") || r.sharedMaterial.color.a > 0 || r.CompareTag("Observable")))
             .ToList();
 
-        int created = 0;
+        // Renderer bounds are the primary representation for gaze detection.
+        _visionRenderers.Clear();
+        _visionRenderers.AddRange(renderers);
 
-        foreach (var rend in renderers)
+        HashSet<Renderer> currentDetailedRenderers = new HashSet<Renderer>(
+            renderers.Where(r => r.CompareTag("DetailedVisionMesh"))
+        );
+
+        // Remove detailed colliders whose source renderer no longer exists or is no longer eligible.
+        for (int i = _detailedVisionColliders.Count - 1; i >= 0; i--)
         {
-            Transform oldVisionCollider = rend.transform.Find("VisionCollider");
-            if (oldVisionCollider != null)
+            DetailedVisionColliderInfo info = _detailedVisionColliders[i];
+
+            if (info.Renderer != null && currentDetailedRenderers.Contains(info.Renderer))
             {
-                Destroy(oldVisionCollider.gameObject);
-            }
-
-            var visionGO = new GameObject("VisionCollider");
-            visionGO.transform.SetParent(rend.transform, worldPositionStays: false);
-            visionGO.layer = VISIONLAYER;
-            visionGO.tag = rend.tag;
-
-            MeshFilter mf = rend.GetComponent<MeshFilter>();
-
-            if (mf == null || mf.sharedMesh == null)
-            {
-                Destroy(visionGO);
                 continue;
             }
 
-            Rigidbody rb = visionGO.AddComponent<Rigidbody>();
-            rb.isKinematic = true;
-            rb.useGravity = false;
-
-            if (visionGO.CompareTag("DetailedVisionMesh"))
+            if (info.Collider != null)
             {
-                var mc = visionGO.AddComponent<MeshCollider>();
-                mc.sharedMesh = mf.sharedMesh;
-                mc.convex = false;
+                _visionColliderRenderers.Remove(info.Collider);
+                Destroy(info.Collider.gameObject);
+            }
 
-            }
-            else
-            {
-                var bc = visionGO.AddComponent<BoxCollider>();
-                bc.center = mf.sharedMesh.bounds.center;
-                bc.size = mf.sharedMesh.bounds.size;
-            }
+            _detailedVisionColliders.RemoveAt(i);
         }
+
+        // Only DetailedVisionMesh objects get physics colliders.
+        // The colliders live outside the moving Rigidbody hierarchy and are synchronized
+        // immediately before each gaze raycast.
+        foreach (Renderer rend in currentDetailedRenderers)
+        {
+            if (_detailedVisionColliders.Any(x => x.Renderer == rend))
+            {
+                continue;
+            }
+
+            MeshFilter mf = rend.GetComponent<MeshFilter>();
+            if (mf == null || mf.sharedMesh == null)
+            {
+                continue;
+            }
+
+            GameObject visionGO = new GameObject($"VisionCollider ({rend.name})");
+            visionGO.transform.SetParent(GetVisionCollidersRoot(), true);
+            visionGO.layer = VISIONLAYER;
+            visionGO.tag = rend.tag;
+            visionGO.transform.SetPositionAndRotation(rend.transform.position, rend.transform.rotation);
+            visionGO.transform.localScale = rend.transform.lossyScale;
+
+            MeshCollider mc = visionGO.AddComponent<MeshCollider>();
+            mc.sharedMesh = mf.sharedMesh;
+            mc.convex = false;
+
+            DetailedVisionColliderInfo info = new DetailedVisionColliderInfo
+            {
+                Renderer = rend,
+                Collider = mc
+            };
+
+            _detailedVisionColliders.Add(info);
+            _visionColliderRenderers[mc] = rend;
+        }
+    }
+
+    private Transform GetVisionCollidersRoot()
+    {
+        if (_visionCollidersRoot != null)
+        {
+            return _visionCollidersRoot;
+        }
+
+        GameObject root = new GameObject("VisionColliders");
+
+        _visionCollidersRoot = root.transform;
+        return _visionCollidersRoot;
     }
 
     private void CollectEmbeddings(VectorSensor sensor)
@@ -946,11 +1156,15 @@ public class PixelVisionAgent : VisionAgent, IPixelVisionAgent
         Image redImage = _dot.AddComponent<Image>();
         redImage.color = Color.red;
         redImage.raycastTarget = false;
-        _dot.transform.localScale = new Vector3(3f, 3f, 1f);
+
+        int dotFactor = Screen.width/640;
+        _dot.transform.localScale = new Vector3(2 * dotFactor, 2 * dotFactor, 1f);
 
 
         RectTransform rt = redImage.rectTransform;
         rt.sizeDelta = new Vector2(5, 5);
+
+        _gazeMarkerManager = new GazeMarkerManager(_overlayCanvas);
 
         AssignEventSystem();
     }
@@ -988,22 +1202,6 @@ public class PixelVisionAgent : VisionAgent, IPixelVisionAgent
         }
 
         return result;
-    }
-
-    private GameObject CreateTargetMarker(Vector2 localPoint, Vector2 size)
-    {
-        GameObject targetMarker = new GameObject("GazeTargetMarker");
-        targetMarker.transform.SetParent(_canvasGO.transform);
-        Image markerImage = targetMarker.AddComponent<Image>();
-        markerImage.color = new Color(1f, 1f, 0f, 0.3f);
-
-        RectTransform markerRT = markerImage.rectTransform;
-        markerRT.localPosition = new Vector3(0, 0, 0); // Set z to 0 explicitly
-        markerRT.anchoredPosition = localPoint;
-        markerRT.sizeDelta = size;
-        markerRT.localScale = Vector3.one;
-
-        return targetMarker;
     }
 
     private Vector3 PixelToWorld(Vector2Int pixel, int camIndex)
@@ -1054,7 +1252,7 @@ public class PixelVisionAgent : VisionAgent, IPixelVisionAgent
     private Tuple<int, Vector2> ApplyHorizontalGazeAction(Vector2Int delta)
     {
         DisplayConfiguration config = GetDisplayConfigurationForCurrentState();
-        Vector2Int newGaze = _gazePixelPosition + delta;
+        Vector2Int newGaze = _targetGazePixelPosition + delta;
         int index = _currentTaskIndex;
 
         if (newGaze.x >= config.WidthPixel / 2 && _currentTaskIndex < _cameraInfos.Length - 1)
@@ -1076,7 +1274,7 @@ public class PixelVisionAgent : VisionAgent, IPixelVisionAgent
     private Tuple<int, Vector2> ApplyVerticalGazeAction(Vector2Int delta)
     {
         RenderTexture currentTex = _cameraInfos[_currentTaskIndex].FoveatedRenderTexture;
-        Vector2Int newGaze = _gazePixelPosition + delta;
+        Vector2Int newGaze = _targetGazePixelPosition + delta;
         int index = _currentTaskIndex;
 
         if (newGaze.y >= currentTex.height / 2 && _currentTaskIndex < _cameraInfos.Length - 1)
@@ -1097,8 +1295,17 @@ public class PixelVisionAgent : VisionAgent, IPixelVisionAgent
     private void CreatePreview(RenderTexture renderTexture, string name)
     {
         GameObject preview = new GameObject($"Vision Agent Observation Space {name} Preview");
+
         preview.transform.SetParent(gameObject.transform.parent);
-        preview.AddComponent<RawImage>().texture = renderTexture;
+
+        RawImage rawImage = preview.AddComponent<RawImage>();
+        rawImage.texture = renderTexture;
+
+        RectTransform rectTransform = rawImage.rectTransform;
+        rectTransform.sizeDelta = new Vector2(
+            renderTexture.width,
+            renderTexture.height
+        );
     }
 
     private void CreateRenderTextureSensor(RenderTexture renderTexture, int index)
@@ -1110,6 +1317,7 @@ public class PixelVisionAgent : VisionAgent, IPixelVisionAgent
 
         _renderTextureSensors[index] = gameObject.AddComponent<RenderTextureSensorComponent>();
         _renderTextureSensors[index].RenderTexture = renderTexture;
+        _renderTextureSensors[index].ObservationStacks = ObservationStacks;
         _renderTextureSensors[index].SensorName = $"{TasksProjectSettingsOrdering[index].GetType().Name}_{index}";
         //_renderTextureSensors[index].CompressionType = SensorCompressionType.None;
     }
@@ -1166,17 +1374,31 @@ public class PixelVisionAgent : VisionAgent, IPixelVisionAgent
     /// </summary>
     private void EncodeLegacy()
     {
-        FocusableObjects.ForEach(x => x.DeactivateAllElements());
+        FocusableObjects.Where(x => x != null).ToList().ForEach(x => x.DeactivateAllElements());
 
         foreach (GameObject gameObject in ObjectsAtGaze)
         {
-            FocusableObjects[_currentTaskIndex].ActivateElement(gameObject);
+            if (!FocusableObjects.IsNullOrEmpty() && FocusableObjects[_currentTaskIndex] != null)
+            {
+                FocusableObjects[_currentTaskIndex].ActivateElement(gameObject);
+            }
         }
     }
 
     private void OnDestroy()
     {
         DisposeRaycastBuffers();
+
+        foreach (DetailedVisionColliderInfo info in _detailedVisionColliders)
+        {
+            if (info?.Collider != null)
+            {
+                Destroy(info.Collider.gameObject);
+            }
+        }
+
+        _detailedVisionColliders.Clear();
+        _visionColliderRenderers.Clear();
     }
 
     private void DisposeRaycastBuffers()

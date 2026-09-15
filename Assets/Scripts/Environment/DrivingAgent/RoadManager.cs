@@ -14,13 +14,19 @@ public class GameContext
     public readonly int MinSpeed;
     public readonly int Step;
     public readonly int SignEveryXRoad;
+    public readonly List<int> Speeds;
+    public readonly List<Lane> TargetLanes;
+    public readonly bool IsRandomScenario;
 
-    public GameContext(int maxSpeed, int minSpeed, int step, int signEveryXRoad)
+    public GameContext(int maxSpeed, int minSpeed, int step, int signEveryXRoad, List<int> speeds, List<Lane> targetLanes, bool isRandomScenario)
     {
         MaxSpeed = maxSpeed;
         MinSpeed = minSpeed;
         Step = step;
         SignEveryXRoad = signEveryXRoad;
+        Speeds = speeds;
+        TargetLanes = targetLanes;
+        IsRandomScenario = isRandomScenario;
     }
 }
 
@@ -68,6 +74,7 @@ public class RoadManager : MonoBehaviour
 
         // Instantiate and position road segments
         _roadSegments = new GameObject[3];
+        Road.ResetSigns();
 
         for (int i = 0; i < _roadSegments.Length; i++) {
             _roadSegments[i] = Instantiate(RoadPrefab, new Vector3(_spawnContainer.position.x, _spawnContainer.position.y, i * RoadLength - RoadLength),

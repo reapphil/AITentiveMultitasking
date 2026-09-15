@@ -12,7 +12,7 @@ public class Ball3DAgent : Agent
         "in 3DBall scene, and unchecked in Visual3DBall scene. ")]
     public bool useVecObs;
     Rigidbody m_BallRb;
-    EnvironmentParameters m_ResetParams;
+    Unity.MLAgents.EnvironmentParameters m_ResetParams;
 
     public override void Initialize()
     {

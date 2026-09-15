@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 
 /// <summary>
@@ -12,4 +13,7 @@ public class ProjectAssignAttribute : System.Attribute
 
     [field: SerializeField]
     public bool Hide { get; set; }
+
+    [field: SerializeField]
+    public Type ShowForType { get; set; }
 }

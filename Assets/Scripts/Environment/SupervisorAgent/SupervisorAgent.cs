@@ -24,7 +24,7 @@ namespace Supervisor
     }
 
 
-    public class SupervisorAgent : Agent, ISupervisorAgent
+    public class SupervisorAgent : ConfiguredAgent, ISupervisorAgent
     {
         [field: SerializeField, Tooltip("Score is shown in the top right corner if true."), ProjectAssign]
         public bool ShowReward { get; set; }
@@ -41,8 +41,8 @@ namespace Supervisor
 
         [field: SerializeField, Tooltip("Mode of the supervisor: " +
             "\nForce -> automatic switch, the user cannot decide if the switch should be performed;\n " +
-            "\nNotification -> the user will be notified about upcoming switch and can perform the switch during 1 second " +
-            "If the switch was not performed by the user, the switch is performed after expiry of this 1 second;\n " +
+            "\nNotification -> the user will be notified about upcoming switch and can perform the switch during the time defined in AdvanceNoticeInSeconds second " +
+            "If the switch was not performed by the user, the switch is performed after expiry of this defined period second;\n " +
             "\nSuggestion: the supervisor only suggestion a switch, the decision remains by the user")]
         public Mode Mode { get; set; }
 
@@ -77,7 +77,7 @@ namespace Supervisor
         public float TimeScale { get; set; } = 1;
 
         [field: SerializeField, ProjectAssign]
-        public int StartCountdownAt { get; set; } = 5;
+        public virtual int StartCountdownAt { get; set; } = 5;
 
         [field: SerializeField, Tooltip("Must be defined for the training. For all other modes, the size is determined by the provided model.")]
         public int VectorObservationSize { get; set; }
@@ -174,6 +174,7 @@ namespace Supervisor
 
         protected float _fixedNotificationExecutionTimer = 0.0f;
 
+        protected int _notifiedInstance;
 
         [field: SerializeField]
         private GameObject _textPrefab;
@@ -200,13 +201,11 @@ namespace Supervisor
 
         private int _suggestedInstance;
 
-        private int _notifiedInstance;
-
         private List<Text> _taskRewardsText;
 
         private float[] _taskRewards;
 
-        private int _terminationCounter;
+        private bool _isEndingEpisode;
 
 
         public static event EventHandler<bool> EndEpisodeEvent;
@@ -305,11 +304,13 @@ namespace Supervisor
 
         public override void OnEpisodeBegin()
         {
+            _isEndingEpisode = false;
+
             OnStartEpisode?.Invoke();
 
             EpisodeCount++;
 
-            Debug.Log(string.Format("Start Episode {0}!", EpisodeCount));
+            Debug.Log(string.Format("Start Episode {0} with Time.timeScale {1}!", EpisodeCount, Time.timeScale));
             
             FixedEpisodeDuration = 0;
             _isDifficultyUpdatedInCurrentInterval = false;
@@ -320,6 +321,12 @@ namespace Supervisor
             {
                 GetComponent<Unity.MLAgents.Policies.BehaviorParameters>().BehaviorType = Unity.MLAgents.Policies.BehaviorType.InferenceOnly;
                 _isUserInput = false;
+                
+                if (AdvanceNoticeInSeconds < 1)
+                {
+                    Debug.LogError("AdvanceNoticeInSeconds is set to a value below 1, giving the user too little time to react to the switch prompt.");
+                }
+                
             }
 
             Act(_activeInstance);
@@ -618,8 +625,6 @@ namespace Supervisor
                 task.OnTermination += EndEpisodesForTerminatingTask;
             }
 
-            _terminationCounter = 0;
-
             VisualTaskQueue.OnTaskSwitchTo += UpdateActiveTaskBasedOnTaskQueue;
             
             base.OnEnable();
@@ -648,28 +653,33 @@ namespace Supervisor
             _controls.Heuristic.Disable();
         }
 
-        protected void EndEpisodesForTerminatingTask(ITask sender, int episodeId)
+        protected void EndEpisodesForTerminatingTask(ITask sender)
         {
-            if (sender.IsTerminatingTask && episodeId >= _terminationCounter) //only the first task with IsTerminatingTask for a certain episode can enter
+            // Ignore non-terminating tasks and recursive termination callbacks
+            // caused by ending the other tasks below.
+            if (!sender.IsTerminatingTask || _isEndingEpisode)
             {
-                _terminationCounter++;
-                AddReward(DequeueReward());
-
-                Debug.Log("Final reward of Supervisor: " + GetCumulativeReward());
-
-                RewardLastEpisode = GetCumulativeReward();
-
-                foreach (ITask task in Tasks)
-                {
-                    if (task != sender)
-                    {
-                        task.EndEpisode();
-                    }
-                }
-
-                EndEpisodeEvent?.Invoke(this, false);
-                EndEpisode();
+                return;
             }
+
+            _isEndingEpisode = true;
+
+            AddReward(DequeueReward());
+
+            Debug.Log("Final reward of Supervisor: " + GetCumulativeReward());
+
+            RewardLastEpisode = GetCumulativeReward();
+
+            foreach (ITask task in Tasks)
+            {
+                if (task != sender && ((Task)task).enabled)
+                {
+                    task.EndEpisode();
+                }
+            }
+
+            EndEpisodeEvent?.Invoke(this, false);
+            EndEpisode();
         }
 
         protected void Act(int activeInstance)
@@ -900,8 +910,12 @@ namespace Supervisor
             FixedEpisodeDuration += Time.fixedDeltaTime;
 
             UpdateDifficultyLevel();
-            RequestInteraction();
-            ExecutePendingSwitchNotificationMode(_pendingInstance);
+            if(Tasks.Length != 1)
+            {
+                RequestInteraction();
+                ExecutePendingSwitchNotificationMode(_pendingInstance);
+            }
+            
             CheckIdle();
         }
 
@@ -1103,7 +1117,7 @@ namespace Supervisor
 
         private void ExecutePendingSwitchNotificationMode(int pendingInstance)
         {
-            if (_isUserInput && _fixedNotificationExecutionTimer > 1 && Mode == Mode.Notification)
+            if (_isUserInput && _fixedNotificationExecutionTimer > AdvanceNoticeInSeconds && Mode == Mode.Notification)
             {
                 _isUserInput = false;
                 GetComponent<Unity.MLAgents.Policies.BehaviorParameters>().BehaviorType = Unity.MLAgents.Policies.BehaviorType.InferenceOnly;

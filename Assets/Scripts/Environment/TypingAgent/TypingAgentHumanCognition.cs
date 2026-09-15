@@ -106,6 +106,8 @@ public class TypingAgentHumanCognition : TypingAgent, ICRTask
     protected ICoordinateConverter _coordinateConverter;
 
 
+    private VisionAgent _visionAgent;
+
     private bool _isActive;
 
     private System.Random _rand;
@@ -231,8 +233,8 @@ public class TypingAgentHumanCognition : TypingAgent, ICRTask
     {
         base.OnEpisodeBegin();
 
-        VisionAgent visionAgent = gameObject.GetFirstParentWithEnabledComponent<VisionAgent>();
-        if (visionAgent != null) visionAgent.NullObservationPenalty = 0.5f;
+        _visionAgent = gameObject.GetFirstParentWithEnabledComponent<VisionAgent>();
+        if (_visionAgent != null) _visionAgent.NullObservationPenalty = 0.5f;
             
         Canvas.ForceUpdateCanvases();
 
@@ -278,6 +280,11 @@ public class TypingAgentHumanCognition : TypingAgent, ICRTask
         Debug.Log(string.Format("OBSERVATION: Finger Belief Position: {0} (Button: {1}), Target: {2}, Distance Between Target and Finger: {3} ({4}), Belief Written Answer: {5}", GetBeliefFingerPositionKeyboardSpace(), GetButtonCharValue(GetBeliefFingerButton()).ToEscapedString(), _beliefTarget, distanceBetweenTargetAndFinger, normDistanceBetweenTargetAndFinger, _beliefWrittenAnswer));
     }
 
+
+    protected PixelVisionAgent GetPixelVisionAgent()
+    {
+        return _visionAgent != null && _visionAgent is PixelVisionAgent ? (PixelVisionAgent)_visionAgent : null;
+    }
 
     protected virtual Vector2 GetFingerVelocity(ActionBuffers actionBuffers)
     {
@@ -728,7 +735,7 @@ public class TypingAgentHumanCognition : TypingAgent, ICRTask
         gameObjectPositions.AddRange(FingerPositionStateSpace.VisualElements.Where(a => a.activeInHierarchy).Select(a => CRUtil.ConvertToGameObjectPosition(a, FingerPositionStateSpace.Camera)).ToArray());
         NativeArray<GameObjectPosition> gameObjectPositionsNative = new NativeArray<GameObjectPosition>(gameObjectPositions.ToArray(), Allocator.TempJob);
 
-        bool isFocusOnFinger = _coordinateConverter.IsActiveElementAtPosition(_fingerPosition, FocusStateSpace);
+        bool isFocusOnFinger = _coordinateConverter.IsActiveElementAtPosition(_fingerPosition, (VisualStateSpace)FocusStateSpace);
 
         ObjectIn2DRectangleLocationProbabilitiesUpdateJob fingerLocationProbabilitiesUpdateJob = new ObjectIn2DRectangleLocationProbabilitiesUpdateJob
         {

@@ -43,7 +43,7 @@ public class PostProcessing
         {
             Debug.Log(string.Format("Enriching model for task {0}.", task));
 
-            string baseType = Util.GetType(task).GetLowestBaseTypeInHierarchyOf(typeof(Agent)) == typeof(Task) ? Util.GetType(task).GetLowestBaseTypeInHierarchyOf(typeof(Task)).Name : Util.GetType(task).GetLowestBaseTypeInHierarchyOf(typeof(Agent)).Name;
+            string baseType = Util.GetType(task).GetLowestBaseTypeInHierarchyOf(typeof(ConfiguredAgent)) == typeof(Task) ? Util.GetType(task).GetLowestBaseTypeInHierarchyOf(typeof(Task)).Name : Util.GetType(task).GetLowestBaseTypeInHierarchyOf(typeof(ConfiguredAgent)).Name;
 
             if (!taskModels.ContainsKey(baseType) && !loadedModels.Contains(baseType))
             {

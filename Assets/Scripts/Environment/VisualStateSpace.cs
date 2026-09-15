@@ -5,11 +5,13 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
-[System.Serializable]
-public class VisualStateSpace
+[Serializable]
+public class VisualStateSpace : IVisualStateSpace
 {
     [field: SerializeField]
     public List<GameObject> VisualElements { get; set; }
+
+    public int NumberOfVisualObjects { get => VisualElements.Count; }
 
     [field: SerializeField]
     public Camera Camera { get; set; }

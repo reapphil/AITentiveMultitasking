@@ -64,6 +64,7 @@ else:
 
     _orig_open = builtins.open
     _orig_io_open = io.open
+    _orig_path_open = Path.open
 
     def _wrap_open_with_retry(orig_open):
         def _open_with_retry(file, mode="r", *args, **kwargs):
@@ -95,3 +96,4 @@ else:
         os.replace = _os_replace_with_retry
         builtins.open = _wrap_open_with_retry(_orig_open)
         io.open = _wrap_open_with_retry(_orig_io_open)
+        Path.open = _wrap_open_with_retry(_orig_path_open)

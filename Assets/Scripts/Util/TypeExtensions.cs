@@ -55,6 +55,11 @@ public static class TypeExtensions
             .Concat(type.GetProperties(bindingFlags)).ToArray();
     }
 
+    public static MemberInfo GetMemberInfo(this Type type, string name, BindingFlags bindingFlags = BindingFlags.Instance | BindingFlags.Public)
+    {
+        return type.GetProperty(name, bindingFlags) ?? (MemberInfo)type.GetField(name, bindingFlags);
+    }
+
     public static FieldInfo GetBackingField(this Type type, string name, BindingFlags bindingFlags = BindingFlags.Default)
     {
         if (type.GetField(name) != null)

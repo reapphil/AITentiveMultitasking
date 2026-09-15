@@ -1,58 +1,218 @@
-# Adding a Custom Task
-The following steps must be performed to add a task to the AITentive environment:
-1. Create a prefab variant of the Task prefab consisting of the 3D objects, scripts and other components defining your task.
-2. Add an agent script to define the Markov decision process (MDP) for your environment. This script should implement either the ITask or ICrTask interface, ensuring compatibility with the supervisor for task management.
-3. Implementing the IStateInformation interface to evaluate your CR model (optional).
+# Adding a Custom Task and Computationally Rational Model
+
+The following steps are required to add a task to the AITentive environment:
+
+1. Create a prefab variant of the `Task` prefab containing the 3D objects, scripts, and other components that define the task.
+2. Add an agent script that defines the Markov decision process (MDP) for the task. The agent must implement `ITask` to communicate with the supervisor.
+3. To model human perception and uncertainty, additionally implement `ICRTask` and connect the task to the generic vision and belief-state components described below.
+4. Optionally implement `IStateInformation` to use the standardized behavior, reaction-time, and switching measurements.
+
+A task does not need to use the supervisor to benefit from the toolkit. The main computational rationality (CR) components can also be used to build a standalone human-behavior model in which an agent acts on an internal, uncertain representation of the environment. The supervisor is an additional task-independent agent for applications such as Attention Management Systems, where attention must be coordinated across multiple tasks.
 
 ## Architecture
+
 <p align="center">
-    <img src="architecture_v2_combined.png" alt="Internal and external architecture of the toolkit." width="1000">
+    <img src="figures/architecture_2026.png" alt="Internal architecture, training and evaluation pipelines, and computational rationality tools of the toolkit." width="1200">
 </p>
 
-The Figure shows the internal task environment's architecture. Tasks extend a prefab including mandatory components like a camera and an _ITask_ interface for AMS agent interaction. The already implemented AMS of the toolkit controls the currently active task, indicated by a colored output, while inactive tasks are in black and white. The controlling entity uses an agent script from the _ML-Agents_ framework, operating with either a learned model or user input. The _ICrTask_ interface defines methods for any agent within the CR environment (e.g., a vision agent). Tasks and components are configured through _ProjectSettings_, either directly in Unity or via configuration files.
+The architecture consists of three connected parts:
 
-The toolkit includes measurement features to estimate performance, switching behavior, and task behavior. Performance, defined by the AMS's reward function, is task-independent. Switching and task behavior measurements are task-dependent but standardized. The _IStateInformation_ defines the state space per task, while the _Behavior Measurement_ component records average actions in a discretized space for comparison. Reaction time uses discretization based on source and target tasks. Switching behavior is recorded per task combination, capturing the state space and actions at switching moments.
+1. **Internal task environment:** Defines the tasks, task agents, optional supervisor, project configuration, and measurements.
+2. **External training and evaluation:** Builds configured Unity player instances, trains models, and evaluates their behavior against target data.
+3. **Computational rationality tools:** Provide generic vision and belief-state components for agents that act under partial observability.
 
-The toolkit also provides pipelines to train and evaluate the involved agents. The training and evaluation pipelines create player instances based on provided configuration files. For training, these instances use the _ML-Agents_ framework, allowing concurrent training across multiple instances, or external algorithms can be used. The evaluation environment tests different models against targets, like human behavior. Once set up, the pipeline executes evaluations, measuring objectives (e.g., reaction times, average actions) for a predefined number of actions. This data determines the distance between model and target behavior using the toolkit's distance library.
+### Internal Task Environment
 
-## Creation of Task Prefab Variant
+Tasks extend the common `Task` prefab and implement `ITask`. The task agent can be controlled by a learned Unity ML-Agents policy or by human input. Tasks and their components are configured through `ProjectSettings`, either directly in Unity or through configuration files.
+
+The supervisor is a task-independent agent that can coordinate several tasks. It observes the states supplied by all tasks, selects the currently active task, and receives task-specific rewards. This directly supports reinforcement learning-based Attention Management Systems, but the supervisor is optional when developing a CR model for a single task.
+
+A CR task additionally implements `ICRTask`. This enables a task-independent vision agent to select relevant visual information and allows the task agent to act on an internal belief state instead of the complete true state.
+
+The toolkit also contains standardized performance, behavior, reaction-time, and switching measurements. These measurements are described later on this page.
+
+### External Training and Evaluation
+
+The training and evaluation pipelines create Unity player instances from configuration files. During training, multiple player instances can run concurrently and communicate with Unity ML-Agents trainers or another external algorithm through the Python API.
+
+The evaluation pipeline executes configured models or human-controlled tasks for a predefined number of actions or episodes. It records performance and behavior measurements as JSON or CSV files. The resulting behavior can be compared with a target, such as human data, using the toolkit's distance library.
+
+### Computational Rationality Tools
+
+Computationally rational agents should not necessarily act on the complete state of the Unity scene. Instead, they operate on an **internal environment** containing observations, memories, estimates, and probability distributions. The toolkit provides two generic building blocks for this purpose:
+
+- a task-independent `PixelVisionAgent` that allocates gaze over a pixel stream and reports the objects currently visible at its gaze position; and
+- a generic belief-state system based on `BeliefUpdater` and `BelievableObject<TBeliefState>`.
+
+The driving example in the architecture figure illustrates their interaction. The vision agent observes the rendered scene. Its gaze determines which road elements and vehicles are visible. Visible information updates the internal environment, while uncertainty increases for objects that are not observed. The CR driving agent then chooses steering and acceleration actions from this internal state rather than from unrestricted access to the true environment.
+
+## Creation of a Task Prefab Variant
+
 <p align="center">
-    <img src="prefab.png" alt="Creation of a prefab variant." width="1200">
+    <img src="figures/prefab.png" alt="Creation of a prefab variant." width="1200">
 </p>
 
-Tasks are defined as [prefabs](https://docs.unity3d.com/Manual/Prefabs.html) which are reusable asset container acting as templates. This prefabs can then be instantiated and therefore be added into the open scene. It is possible to define variants of a base prefab by adding or removing certain elements. Adjustments made to the base prefab are uniformly applied to its variants as well.
-The project contains a base prefab under `Assets/Prefabs/Tasks` defining the building blocks of a task. Therefore every task must be a variant of this _Task_ prefab. To create a variant right click onto the _Task_ prefab (**1**) navigate to _Create_ (**2**) and click on _Prefab Variant_ (**3**). Now create a new directory named after your task. The task directory must include a further directory called `Resources` such that the prefab can be found by Unity. Copy your prefab variant into this directory.
-The _Task_ prefab consists of the following parts:
-* Camera - Including a predefined position that can be adapted and a postprocessing layer that allows the supervisor to display the currently inactive task in black and white and the ability to indicate a notification by coloring the target task white. Furthermore the camera contains a child called `Eye_Canvas`that will be enabled and disabled indicating if the focus agent currently focus the specific task.
-* Agent - Empty game object that should contain the agent as well as the behavior parameters script.
-* Spawn Container - Potential spawned objects should be placed as a child of this empty game object to keep the project clear.
+Tasks are defined as [prefabs](https://docs.unity3d.com/Manual/Prefabs.html), which are reusable asset containers acting as templates. Prefabs can be instantiated in a scene, and variants can add, remove, or modify elements of a base prefab. Changes to the base prefab are also applied to its variants unless they are overridden.
+
+The project contains a base prefab under `Assets/Prefabs/Tasks` that defines the common building blocks of a task. Every task must therefore be a variant of this `Task` prefab.
+
+To create a task prefab variant:
+
+1. Right-click the `Task` prefab (**1**).
+2. Navigate to **Create** (**2**).
+3. Select **Prefab Variant** (**3**).
+4. Create a directory named after the task.
+5. Inside this directory, create a `Resources` directory and place the prefab variant there so that Unity can locate it at runtime.
+
+The `Task` prefab contains the following parts:
+
+- **Camera:** Provides a predefined camera that can be repositioned. Its post-processing components allow the supervisor to display inactive tasks in black and white and indicate an upcoming switch by coloring the target task white. The child object `Eye_Canvas` indicates whether a vision or focus agent currently attends to the task.
+- **Agent:** An empty GameObject to which the task agent and its ML-Agents `Behavior Parameters` component are added.
+- **Spawn Container:** An empty GameObject under which dynamically created task objects should be placed to keep the hierarchy organized.
+
+## Task and CR Interfaces
+
+A task agent communicates with the generic toolkit components through the following interfaces.
+
+### `ITask`
+
+`ITask` defines the communication between a task and the supervisor. The supervisor can activate or deactivate a task through `IsActive`. In the other direction, the task supplies its true state through:
+
+```csharp
+AddTrueObservationsToSensor(VectorSensor sensor)
+```
+
+The supervisor combines the observations of all tasks into its state. Together with the task-specific rewards placed in the `TaskRewardForSupervisorAgent` queue, it can learn which task should be active and when a switch should occur.
+
+A task may implement `ITask` without using human constraints. This is useful for a fully observable baseline model, a task-solving agent, or a task controlled directly by a human.
+
+### `ICRTask`
+
+`ICRTask` defines the additional communication required by a computationally rational task. The task supplies belief-state information and other task-specific observations to the vision agent through:
+
+```csharp
+AddBeliefObservationsToSensor(VectorSensor sensor)
+```
+
+These observations complement the vision agent's pixel stream and represent information that cannot or should not be derived directly from the image input.
+
+The `IsVisible` property indicates whether the task agent currently perceives the environment. This value can be used to control when the task's belief state is updated.
 
 
-## Interface implementation
-There are two interfaces that might be implemented by the agent script:
-* `ITask` - Agent that solves the task without any human constraints.
-* `ICrTask` - Agent that solves the task applying principles of computational rationality.
+## Building an Internal Environment
 
+The following components provide the generic belief-state functionality shown on the right side of the architecture figure.
 
-### ITask
-This interface specifies properties and methods for the communication between the task and the AMS/supervisor. The supervisor can either set the task active (`IsActive = true`) or inactive (`IsActive = false`). The other way around the task provides its current observed state to the supervisor (`AddTrueObservationsToSensor(VectorSensor sensor)`). The sum over all states of the tasks define the current state of the supervisor. In combination with the task specific reward signal (provided via the `TaskRewardForSupervisorAgent` queue) the AMS can learn a policy support human switching between tasks. For more details see the description provided inside of the interface.
+### `BelievableObject<TBeliefState>`
 
+A believable object represents an object whose true state is not always directly available to the CR agent. Instead, it maintains an internal belief state of type `TBeliefState`.
 
-### ICrTask
-This interface defines the properties and methods for communication between a CR task and the vision/focus agent using the EMMA model for vision encoding. The task must supply a `FocusStateSpace` object, which includes all Areas of Interest (AOIs) the vision agent can focus on, defining the action space. To represent the task's current state, it implements the method `AddBeliefObservationsToSensor(VectorSensor sensor)`, which provides necessary observations to the focus agent. Together with the task-specific reward signal, sent via the `TaskRewardForFocusAgent` queue, the vision agent can learn a policy for focusing on relevant AOIs. This focus can then be used to update the belief state of the CR-task accordingly. For more details, consult the interface documentation.
+Concrete implementations provide methods to:
 
+- initialize and reset the probability distribution;
+- update the belief state over time;
+- return the current estimated state;
+- expose the normalized entropy of the belief distribution;
+- return the probability assigned to the true state; and
+- determine whether the believed state equals the true state.
 
-### Reward Signal Aggregation
-A reward function, expressed as a string, can be provided to both the focus and supervisor agents as a parameter. This allows testing different reward signals during training without modifying the code. The notation `r_{number}` represents the values returned by the `TaskRewardForSupervisorAgent` or `TaskRewardForFocusAgent` queue for specific tasks, with `{number}` starting at 0 and corresponding to tasks arranged from left to right. All functions from the Math library are available (without the Math. prefix). Additionally, the following variables are available for use: `t_s` (time since the last switch) and `t_d` (decision request interval in seconds).
+Every believable object also has an `IsVisible` property. When the object is visible, the belief can be corrected using the true observation. When it is not visible, the state is propagated using the configured transition uncertainty. `IsVisible` can be set directly or supplied through a function using `SetIsVisibleProvider(...)`.
 
+### `BeliefUpdater`
 
-## ProjectAssign Attribute
-As discussed in [AITentive Project Overview](AITentive-Project-Overview.md) the tasks and their respective variables are shown in the `ProjectSettings` inspector in case the `ProjectAssign` attribute is set for the needed variables. You can also specify headers to structure the appearance in the dropdown view. After specifying the attribute, changes are directly propagated to the respective fields. Furthermore the defined `tooltip` is also shown in the `ProjectSettings` inspector if you hover over the specific field.
+`BeliefUpdater` manages all believable objects in a task. It initializes them, updates each object according to its configured update period, resets their belief states at the beginning of an episode, and removes destroyed objects.
 
+Objects are registered with:
 
-## State Discretization for Belief State Encoding
-The Unity job system, in combination with the Burst compiler, enables runtime updates of belief states without pre-calculating state transition probabilities. The toolkit offers classes for updating the probability of an object being at a specific position in 1D (e.g., along an axis, as seen in `ObjectIn1DLocationProbabilitiesUpdateJob`) and in 2D (e.g., within a grid or rectangle, using `ObjectIn2DGridProbabilitiesUpdateJob` or `ObjectIn2DRectangleLocationProbabilitiesUpdateJob`). For example, the ball location probabilities in our CHI paper ["Supporting Task Switching with Reinforcement Learning"](https://dl.acm.org/doi/10.1145/3613904.3642063) were computed using these classes.
+```csharp
+TBelievableObject RegisterBelievableObject<TBelievableObject>(
+    GameObject gameObject,
+    BelievableObjectConfig believableObjectConfig = null)
+```
 
+For example, a one-dimensional belief state can be added to an existing object as follows:
+
+```csharp
+BelievableObject = BeliefUpdater
+    .RegisterBelievableObject<AbsoluteBelievableObject1D>(gameObject);
+```
+
+A specific `BelievableObjectConfig` can be passed for an individual object. Otherwise, the default configuration assigned to the `BeliefUpdater` is copied. The configuration includes the update period, number of samples, transition noise, noise decay, observation probability, represented range, and number of bins.
+
+`BeliefUpdater.ObjectAdded` is raised whenever an object is registered. Other components can use this event to configure the object's visibility source or attach task-specific behavior.
+
+### Included Believable-Object Types
+
+The toolkit currently contains, among others, the following implementations:
+
+- **`AbsoluteBelievableObject1D`:** Represents an object's absolute position along its local x-axis as a discretized probability distribution. It exposes the distribution, true and believed bins, normalized entropy, and the probability assigned to the true state.
+- **`RelativeBelievableObject2DSparse`:** Represents the relative x/z position of an object based on its last observed position and estimated motion. It is useful for dynamic objects whose position should be represented relative to an observer, such as surrounding traffic.
+
+Both implementations increase uncertainty when an object is not visible and correct their internal estimate when it becomes visible again.
+
+The underlying discretized probability distributions are updated at runtime. The Unity Job System and Burst Compiler can be used by the belief-state implementations to parallelize these updates without precomputing all transition probabilities.
+
+### Connecting Visibility to the Pixel Vision Agent
+
+`VisibleProviderRegistrar` connects newly registered believable objects to the task-independent `PixelVisionAgent`. It subscribes to `BeliefUpdater.ObjectAdded` and assigns a visibility provider that checks whether the object is contained in the vision agent's `ObjectsAtGaze` collection:
+
+```csharp
+believableObject.SetIsVisibleProvider(
+    () => pixelVisionAgent.ObjectsAtGaze.Contains(believableObject.gameObject));
+```
+
+This connection is what turns gaze into an observation. Looking at an object marks it as visible and allows its belief state to be corrected. Looking elsewhere causes its uncertainty to evolve according to its transition model.
+
+To use this mechanism:
+
+1. Add a `BeliefUpdater` to the task or task agent.
+2. Configure its default `BelievableObjectConfig`.
+3. Add or enable a `PixelVisionAgent` in the surrounding CR environment.
+4. Add `VisibleProviderRegistrar` and assign the task's `BeliefUpdater`.
+5. Register each static or dynamically spawned object that should have an internal belief representation.
+6. Use the returned belief states, rather than the unrestricted true states, in the CR task agent's observations and decisions.
+
+### Registering Dynamically Spawned Objects
+
+Believable objects can be registered at runtime. In the driving example, the `GameManager` registers spawned traffic vehicles as relative 2D believable objects:
+
+```csharp
+BeliefUpdater.RegisterBelievableObject<RelativeBelievableObject2DSparse>(car);
+```
+
+The `VisibleProviderRegistrar` then automatically connects the newly added vehicle to the pixel vision agent. This allows the same generic belief-state pipeline to support a changing number of objects without defining them in advance.
+
+### Driving-Task Example
+
+The CR driving model demonstrates how the components can be combined:
+
+- `PixelVisionAgent` receives a foveated pixel stream and allocates gaze.
+- Objects at the gaze position update observed traffic signs, speed information, road position, and believable objects.
+- The driving agent maintains an internal representation of its projected lateral position using an `AbsoluteBelievableObject1D`.
+- Dynamically spawned traffic is represented using `RelativeBelievableObject2DSparse`.
+- The CR driving agent uses belief-state observations to steer, accelerate, and brake.
+- Reward components can account for driving performance and the quality of the acquired visual information.
+
+This separation keeps the vision agent and belief updater task-independent. A new task mainly needs to define which scene objects are believable, what their state representation means, and how the task agent uses those beliefs.
+
+## Reward Signal Aggregation
+
+A reward function expressed as a string can be supplied to both the vision and supervisor agents. This makes it possible to test different reward formulations without modifying source code.
+
+The notation `r_{number}` refers to values returned by `TaskRewardForSupervisorAgent` or `TaskRewardForFocusAgent`, where `{number}` starts at `0` and corresponds to the tasks arranged from left to right. All functions from the C# `Math` library are available without the `Math.` prefix.
+
+The following additional variables are available:
+
+- `t_s`: time since the last task switch;
+- `t_d`: decision-request interval in seconds.
+
+## `ProjectAssign` Attribute
+
+As described in the [AITentive Project Overview](AITentive-Project-Overview.md), task and agent settings are displayed in the AITentive Project Settings window when the corresponding fields or properties are annotated with `ProjectAssign`.
+
+Headers can be used to group related settings. A `Tooltip` attribute is also displayed when hovering over the field in the settings window. Values changed in the window are propagated to the corresponding components and can also be assigned through configuration files.
+
+This mechanism can be used for task settings, CR-agent parameters, and `BelievableObjectConfig` values that should be varied between training or evaluation runs.
 
 ## Behavioral Measurement
 The toolkit provides a standardized method for measuring human performance and reaction times. Its behavior measurement module stores the average performed actions and reaction times for each discretized state. The interface `IStateInformation` must be implemented to define this discretization process. The variables controlling the discretization should be marked with the `ProjectAssign` attribute, making them configurable through both the editor (see point “L” in the [AITentive Project Overview](AITentive-Project-Overview.md)) and configuration scripts. Since reaction times are influenced by two distinct tasks, the discretization should account for the state differences at task-switching points (e.g., how dissimilar the current states are when a switch occurs). The methods `int[] GetRelationalDimensions(Type type, int numberOfTimeBins = 1)` (reaction time measurement) and `int[] BehaviorDimensions` (behavior measurement) must return the values marked with `ProjectAssign`. Additionally, `int[] GetDiscretizedStateInformation()` (behavior measurement) and `int[] GetDiscretizedRelationalStateInformation(IStateInformation sourceTaskState, int timeBin = 0)` (reaction time measurement) should return the discretized bins representing the current environment state. The toolkit then saves the actions and reaction times according to these discretized values. Finally, a JSON file is generated, enabling comparison across different models. For more details, see the interface documentation.
@@ -65,6 +225,6 @@ The state information class implementing the `IStateInformation` interface is re
 ## Performance Measurement
 The performance measurement component saves the accomplished performance at the end of an episode to a CSV file. For instance, the duration of an episode will be saved here. If your task has specific performance measures that should be tracked, provide them via the ` Dictionary<string, double> Performance { get; }` property of the `ITask` interface. For more details look at the interface.
 
-
 ## Next Step
-Once you've integrated your task agent, the next step is to train and assess both, your agent and the supervisor, based on your agent's behavior. Detailed instructions on utilizing the existing building pipelines for this purpose can be found on the [Model Training and Evaluation](Model-Training-and-Evaluation.md) page.
+
+After integrating the task agent and, where applicable, its vision and belief-state components, train and evaluate the task agent before training a supervisor on top of it. Detailed instructions for the existing build, training, and evaluation pipelines are available on the [Model Training and Evaluation](Model-Training-and-Evaluation.md) page.

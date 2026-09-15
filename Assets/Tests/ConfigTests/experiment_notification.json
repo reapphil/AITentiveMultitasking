@@ -1,8 +1,8 @@
 {
 	"ExperimentSettings": {
+		"version": 2,
 		"gamemode": true,
-		"startCountDownAt": 5,
-		"aMSSupport": true
+		"startCountDownAt": 5
 	},
 	"hyperparameters": {
 		"version": 2,
@@ -21,13 +21,11 @@
 		]
 	},
 	"performanceMeasurementSettings": {
+		"measurePerformance": true,
 		"maxNumberEpisodes": 5,
 		"minimumScoreForMeasurement": 5,
 		"fileNameForScores": "scores_experiment_kw26_final.csv",
 		"playerName": "player1"
-	},
-	"behavioralDataCollectionSettings": {
-		"measurePerformance": true
 	},
 	"ball3DAgentOptimal": {
 		"autonomous": false,
@@ -41,7 +39,7 @@
 		"useNegativeDragDifficulty": true,
 		"difficultyIncrementInterval": 5
 	},
-	"supervisorAgentV1": {
+	"supervisorAgentCHI24": {
 		"rewardFunction": "t_d/(1+Exp(-Exp(2)*(t_s-0.5)))",
 		"vectorObservationSize": 18,
 		"setConstantDecisionRequestInterval": true,

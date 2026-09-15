@@ -1,0 +1,48 @@
+{
+	"performanceMeasurementSettings": {
+		"measurePerformance": false,
+		"maxNumberEpisodes": 5,
+		"minimumScoreForMeasurement": 5,
+		"fileNameForScores": "scores_custom_experiment.csv",
+		"playerName": "player1"
+	},
+	"hyperparameters": {
+		"version": 2,
+		"autonomous": false,
+		"supervisorModelName": "Papers\\CHI24\\NoConstraints\\AUIAUI1S2.5MsessionOptS20_DRI0.2NTTT.onnx",
+		"focusAgentModelName": "",
+		"abcSimulation": false,
+		"saveBehavioralData": false,
+		"focusActiveTask": false,
+		"hideInactiveTasks": false,
+		"useFocusAgent": false,
+		"useAttentionTimer": false,
+		"tasks": [
+			"Ball3DAgentOptimalHHAI25",
+			"Ball3DAgentOptimalHHAI25"
+		],
+		"taskModels": {
+			"BallAgent": "Papers\\CHI24\\NoConstraints\\3DBallAUI1S2.5MsessionOptS20_DRI0.2NTTT.asset"
+		}
+	},
+	"supervisorSettings": {
+		"supervisorChoice": "SupervisorAgentCHI24",
+		"randomSupervisor": false,
+		"vectorObservationSize": 18,
+		"setConstantDecisionRequestInterval": true,
+		"decisionRequestIntervalInSeconds": 0.2,
+		"decisionRequestIntervalRangeInSeconds": 0,
+		"globalDrag": 0.8,
+		"useNegativeDragDifficulty": true,
+		"difficultyIncrementInterval": 5,
+		"decisionPeriod": 5,
+		"advanceNoticeInSeconds": 0.3,
+		"ballAgentDifficulty": 170,
+		"ballAgentDifficultyDivisionFactor": 1.05,
+		"ballStartingRadius": 0.1,
+		"resetSpeed": 10
+	},
+	"HHAI25.Ball3DAgentOptimal": {
+		"decisionPeriod": 1
+    } 
+}

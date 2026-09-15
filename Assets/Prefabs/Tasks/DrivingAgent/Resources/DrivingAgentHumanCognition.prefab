@@ -860,6 +860,11 @@ PrefabInstance:
       propertyPath: m_LocalPosition.y
       value: 1.267
       objectReference: {fileID: 0}
+    - target: {fileID: 1652809221520205234, guid: 7a9ef3041d84d38478e1346053a847fe,
+        type: 3}
+      propertyPath: m_TagString
+      value: DetailedVisionMesh
+      objectReference: {fileID: 0}
     - target: {fileID: 1832488564318141905, guid: 7a9ef3041d84d38478e1346053a847fe,
         type: 3}
       propertyPath: m_LocalPosition.y
@@ -875,6 +880,11 @@ PrefabInstance:
       propertyPath: m_IsActive
       value: 1
       objectReference: {fileID: 0}
+    - target: {fileID: 1990515251528612648, guid: 7a9ef3041d84d38478e1346053a847fe,
+        type: 3}
+      propertyPath: m_TagString
+      value: DetailedVisionMesh
+      objectReference: {fileID: 0}
     - target: {fileID: 2069936999388154060, guid: 7a9ef3041d84d38478e1346053a847fe,
         type: 3}
       propertyPath: m_TagString
@@ -888,7 +898,7 @@ PrefabInstance:
     - target: {fileID: 2546135915103542100, guid: 7a9ef3041d84d38478e1346053a847fe,
         type: 3}
       propertyPath: m_BrainParameters.VectorObservationSize
-      value: 14
+      value: 16
       objectReference: {fileID: 0}
     - target: {fileID: 2877237181768474255, guid: 7a9ef3041d84d38478e1346053a847fe,
         type: 3}
@@ -1015,6 +1025,10 @@ PrefabInstance:
         type: 3}
       insertIndex: -1
       addedObject: {fileID: 4725731630739236869}
+    - targetCorrespondingSourceObject: {fileID: 8690223557560451834, guid: 7a9ef3041d84d38478e1346053a847fe,
+        type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 2394782379443821105}
     - targetCorrespondingSourceObject: {fileID: 8295053748462979128, guid: 7a9ef3041d84d38478e1346053a847fe,
         type: 3}
       insertIndex: -1
@@ -1114,10 +1128,7 @@ MonoBehaviour:
   <DecisionPeriod>k__BackingField: 4
   <UseVisionAgent>k__BackingField: 0
   <FocusStateSpace>k__BackingField:
-    <VisualElements>k__BackingField:
-    - {fileID: 1494056104209382855}
-    <Camera>k__BackingField: {fileID: 7866077685013085000}
-    <Canvas>k__BackingField: {fileID: 0}
+    rid: 1964656083444695124
   <MaxCarSpeed>k__BackingField: 150
   <ShowProjectedCarPositionOnX>k__BackingField: 0
   <CarController>k__BackingField: {fileID: 8627838577287092868}
@@ -1130,6 +1141,7 @@ MonoBehaviour:
     <NumberOfSamples>k__BackingField: 0
     <Sigma>k__BackingField: 0
     <SigmaMean>k__BackingField: 0
+    <SigmaMeanDecayFactor>k__BackingField: 0
     <ObservationProbability>k__BackingField: 0
     <NumberOfBins>k__BackingField: 0
     <UseSampleVelocity>k__BackingField: 0
@@ -1141,6 +1153,16 @@ MonoBehaviour:
   <LogRewardDetails>k__BackingField: 0
   <SpeedText>k__BackingField: {fileID: 4387517756575925945}
   GhostMaterial: {fileID: 2100000, guid: 2354733c3e7525d4abd634ef953b98c0, type: 2}
+  references:
+    version: 2
+    RefIds:
+    - rid: 1964656083444695124
+      type: {class: VisualStateSpace, ns: , asm: Environment}
+      data:
+        <VisualElements>k__BackingField:
+        - {fileID: 1494056104209382855}
+        <Camera>k__BackingField: {fileID: 7866077685013085000}
+        <Canvas>k__BackingField: {fileID: 0}
 --- !u!114 &410382881692975646
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1175,6 +1197,7 @@ MonoBehaviour:
     <NumberOfSamples>k__BackingField: 0
     <Sigma>k__BackingField: 0
     <SigmaMean>k__BackingField: 0
+    <SigmaMeanDecayFactor>k__BackingField: 0
     <ObservationProbability>k__BackingField: 0
     <NumberOfBins>k__BackingField: 0
     <UseSampleVelocity>k__BackingField: 0
@@ -1196,6 +1219,19 @@ MonoBehaviour:
   <ShowBeliefState>k__BackingField: 0
   GhostMaterial: {fileID: 2100000, guid: 2354733c3e7525d4abd634ef953b98c0, type: 2}
   maxSmoothSpeed: Infinity
+--- !u!114 &2394782379443821105
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5462844001203986866}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 184b61973b466be43b1acfa5e1b942b3, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Environment::VisibleProviderRegistrar
+  <BeliefUpdater>k__BackingField: {fileID: 4940494262550760178}
 --- !u!4 &5843076202638101046 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: 7079884279088687486, guid: 7a9ef3041d84d38478e1346053a847fe,

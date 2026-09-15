@@ -32,8 +32,10 @@
 		"ballStartingRadius": 0.1,
 		"resetSpeed": 7.5
 	},
+	"performanceMeasurementSettings": {
+		"measurePerformance": false
+	},
 	"behavioralDataCollectionSettings": {
-		"measurePerformance": false,
 		"collectDataForComparison": false,
 		"numberOfAreaBins_BehavioralData": 196,
 		"numberOfBallVelocityBinsPerAxis_BehavioralData": 5,

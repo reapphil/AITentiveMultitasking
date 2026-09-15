@@ -14,7 +14,7 @@ public enum DisplayAlignment
 }
 
 
-public abstract class VisionAgent : Agent
+public abstract class VisionAgent : ConfiguredAgent, IVisionAgent
 {
     [field: SerializeField, Tooltip("Defines the reward function of the focus agent. \"r_{number}\" is interpreted as the values returned by " +
         "the \"GetTaskReward\" function of the specific tasks. {number} start with 0 and enumerates the tasks displayed from left to right. All " +
@@ -70,7 +70,7 @@ public abstract class VisionAgent : Agent
     protected int _currentTaskIndex { get; set; }
 
 
-    private int _terminationCounter = 0;
+    private bool _isEndingEpisode;
 
 
     public ITask[] Tasks
@@ -108,10 +108,17 @@ public abstract class VisionAgent : Agent
     {
         _supervisorAgent = SupervisorAgent.GetSupervisor();
 
-        FocusableObjects = CRUtil.GetFocusableGameObjectsOfTasks(Tasks.ToList());
+        FocusableObjects = CRUtil.GetFocusableGameObjectsOfTasks(Tasks.ToList()).Cast<VisualStateSpace>().ToList();
 
         _numberOfFocusableObjects = CRUtil.GetNumberFocusableObjects(_supervisorAgent, Tasks);
         //Debug.Log("_numberOfFocusableObjects: " + _numberOfFocusableObjects);
+    }
+
+    public override void OnEpisodeBegin()
+    {
+        _isEndingEpisode = false;
+
+        base.OnEpisodeBegin();
     }
 
 
@@ -122,7 +129,6 @@ public abstract class VisionAgent : Agent
     protected override void OnEnable()
     {
         base.OnEnable();
-        _terminationCounter = 0;
 
         foreach (ITask task in Tasks)
         {
@@ -146,7 +152,7 @@ public abstract class VisionAgent : Agent
 
         for (int i = 0; i < Tasks.Length; i++)
         {
-            parameters.Add($"r_{i}", TasksProjectSettingsOrdering[i].TaskRewardForFocusAgent.IsNullOrEmpty() ? 0 : TasksProjectSettingsOrdering[i].TaskRewardForFocusAgent.DequeueAll().Select(x => x.Item1).Sum());
+            parameters.Add($"r_{i}", TasksProjectSettingsOrdering[i] is ICRTask crTask && !crTask.TaskRewardForFocusAgent.IsNullOrEmpty() ? crTask.TaskRewardForFocusAgent.DequeueAll().Sum(x => x.Item1): 0);
         }
 
         float reward = (float)FunctionInterpreter.Interpret(RewardFunction, parameters);
@@ -188,7 +194,7 @@ public abstract class VisionAgent : Agent
     }
 
 
-    private void CatchEndEpisode(ITask sender, int episodeId)
+    private void CatchEndEpisode(ITask sender)
     {
         if (Tasks.Count() == 1)
         {
@@ -196,7 +202,7 @@ public abstract class VisionAgent : Agent
         }
         else
         {
-            CatchEndEpisodeForMultipleTasks(sender, episodeId);
+            CatchEndEpisodeForMultipleTasks(sender);
         }
     }
 
@@ -207,26 +213,31 @@ public abstract class VisionAgent : Agent
         EndEpisode();
     }
 
-    private void CatchEndEpisodeForMultipleTasks(ITask sender, int episodeId)
+    private void CatchEndEpisodeForMultipleTasks(ITask sender)
     {
-        if (sender.IsTerminatingTask && episodeId >= _terminationCounter) //only the first task with IsTerminatingTask for a certain episode can enter
+        if (!sender.IsTerminatingTask || _isEndingEpisode)
         {
-            _terminationCounter++;
-
-            foreach (ITask task in Tasks) 
-            {
-                SetRewardsForTask(task);
-            }
-
-            EndEpisode();
+            return;
         }
+
+        _isEndingEpisode = true;
+
+        foreach (ITask task in Tasks)
+        {
+            SetRewardsForTask(task);
+        }
+
+        EndEpisode();
     }
 
     private void SetRewardsForTask(ITask task)
     {
-        while (task.TaskRewardForFocusAgent.Count > 0)
+        if (task is ICRTask crTask)
         {
-            SetReward(task.TaskRewardForFocusAgent.DequeueAll().Select(x => x.Item1).Sum());
+            while (crTask.TaskRewardForFocusAgent.Count > 0)
+            {
+                SetReward(crTask.TaskRewardForFocusAgent.DequeueAll().Sum(x => x.Item1));
+            }
         }
     }
 }

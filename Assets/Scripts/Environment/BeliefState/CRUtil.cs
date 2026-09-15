@@ -172,13 +172,13 @@ public static class CRUtil
         return x / numberOfSamples;
     }
 
-    public static List<VisualStateSpace> GetFocusableGameObjectsOfTasks(List<ITask> tasks)
+    public static List<IVisualStateSpace> GetFocusableGameObjectsOfTasks(List<ITask> tasks)
     {
-        List<VisualStateSpace> focusableObjects = new();
+        List<IVisualStateSpace> focusableObjects = new();
 
         for (int i = 0; i < tasks.Count; i++)
         {
-            VisualStateSpace visualStateSpace;
+            IVisualStateSpace visualStateSpace;
 
             if (tasks[i].GetType().GetInterfaces().Contains(typeof(ICRTask)))
             {
@@ -186,7 +186,7 @@ public static class CRUtil
             }
             else
             {
-                visualStateSpace = new()
+                visualStateSpace = new VisualStateSpace()
                 {
                     VisualElements = new(),
                     Camera = tasks[i].GetGameObject().transform.parent.transform.GetChildByName("Camera").GetComponent<Camera>()
@@ -204,14 +204,14 @@ public static class CRUtil
         return supervisorAgent.VisualTaskQueue.enabled || supervisorAgent.FocusActiveTask;
     }
 
-    public static List<VisualStateSpace> GetFocusableObjectsSingleView(ITask[] tasks)
+    public static List<IVisualStateSpace> GetFocusableObjectsSingleView(ITask[] tasks)
     {
-        return tasks.DistinctBy(x => x.GetType()).Where(x => x.GetType().GetInterfaces().Contains(typeof(ICRTask))).Select(x => x.FocusStateSpace).ToList();
+        return tasks.DistinctBy(x => x.GetType()).OfType<ICRTask>().Select(x => x.FocusStateSpace).ToList();
     }
 
     public static ITask GetTaskForIndexOfFocusableObjectSingleView(ITask[] tasks, int index)
     {
-        List<VisualStateSpace> focusableObjects = GetFocusableObjectsSingleView(tasks);
+        List<IVisualStateSpace> focusableObjects = GetFocusableObjectsSingleView(tasks);
 
         foreach (VisualStateSpace visualStateSpace in focusableObjects)
         {
@@ -230,11 +230,11 @@ public static class CRUtil
     {
         if (CRUtil.IsSingleView(supervisorAgent))
         {
-            return CRUtil.GetFocusableObjectsSingleView(tasks).Select(x => x.VisualElements.Count).Sum();
+            return CRUtil.GetFocusableObjectsSingleView(tasks).Where(x => x != null).Select(x => x.VisualElements.Count).Sum();
         }
         else
         {
-            return CRUtil.GetFocusableGameObjectsOfTasks(tasks.ToList()).Select(x => x.VisualElements.Count).Sum();
+            return CRUtil.GetFocusableGameObjectsOfTasks(tasks.ToList()).Where(x => x != null).Select(x => x.VisualElements.Count).Sum();
         }
     }
 

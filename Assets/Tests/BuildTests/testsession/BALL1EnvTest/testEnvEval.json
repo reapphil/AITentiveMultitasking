@@ -42,7 +42,7 @@
 		"numberOfSamples": 1000,
 		"sigma": 0.7,
 		"sigmaMean": 0.01,
-		"updatePeriode": 0.2,
+		"updatePeriod": 0.2,
 		"observationProbability": 0.1,
 		"constantReactionTime": 0.5,
 		"oldDistributionPersistenceTime": 0.3,

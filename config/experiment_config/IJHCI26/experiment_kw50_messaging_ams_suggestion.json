@@ -1,0 +1,66 @@
+{
+	"ExperimentSettings": {
+		"version": 2,
+		"gamemode": true,
+		"startCountDownAt": 7
+	},
+	"hyperparameters": {
+		"version": 2,
+		"autonomous": false,
+		"supervisorModelName": "Papers\\IJHCI26\\Suggestion\\AUIH2_AUIMessagingH2_AUI_2024_TaskQueue_Typing_s.asset",
+		"focusAgentModelName": "",
+		"abcSimulation": false,
+		"saveBehavioralData": false,
+		"focusActiveTask": false,
+		"hideInactiveTasks": false,
+		"useFocusAgent": true,
+		"useAttentionTimer": false,
+		"visualTaskQueueChoice": "Static",
+		"tasks": [
+			"TypingAgentIJHCI26",
+			"TypingAgentIJHCI26",
+			"TypingAgentIJHCI26",
+			"TypingAgentIJHCI26",
+			"TypingAgentIJHCI26",
+			"TypingAgentIJHCI26"
+		],
+		"taskModels": {
+		}
+	},
+	"supervisorSettings": {
+		"version": 2,
+		"mode": "Suggestion",
+		"supervisorChoice": "SupervisorAgentIJHCI26",
+		"randomSupervisor": false,
+		"vectorObservationSize": 1562,
+		"setConstantDecisionRequestInterval": true,
+		"decisionRequestIntervalInSeconds": 1,
+		"difficultyIncrementInterval": 100,
+		"decisionPeriod": 1,
+		"advanceNoticeInSeconds": 0.5
+	},
+	"IJHCI26.TypingAgent": {
+		"isAutonomous": false,
+		"quizName": "quiz3medium.csv",
+		"screenWidthPixel": 1920,
+		"screenHightPixel": 1080,
+		"screenDiagonalInch": 27
+	},
+	"supervisorAgent": {
+		"rewardFunction": "(r_0 * p_0)/ n_s + (r_1 * p_1)/ n_s + (r_2 * p_2)/ n_s  + (r_3 * p_3)/ n_s + (r_4 * p_4)/ n_s + (r_5 * p_5)/ n_s"
+	},
+	"IJHCI26.staticVisualTaskQueue": {
+		"adaptivePriorityColor": false,
+		"useRandomScenario": false,
+		"taskIconPathName": "profil_pictures",
+	},
+	"performanceMeasurementSettings": {
+		"maxNumberEpisodes": 1,
+		"fileNameForScores": "scores_experiment_kw4_messaging_ams_2.csv",
+		"playerName": "player1"
+	},
+	"vibrationController": 
+	{
+		"phoneIP": ""
+	}
+}

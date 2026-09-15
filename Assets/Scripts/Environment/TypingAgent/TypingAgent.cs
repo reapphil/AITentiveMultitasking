@@ -158,6 +158,8 @@ public class TypingAgent : Task
 
     protected int _maxNumberOfActions = 0;
 
+    protected char _lastPressedButton;
+
 
     private List<QnA> _qnAs;
 
@@ -170,8 +172,6 @@ public class TypingAgent : Task
     private TypingStateInformation _typingStateInformation;
 
     private int _previousLevenshteinDistance = 0;
-
-    private char _lastPressedButton;
 
     private char _lastPressedButtonStateInformation;
 

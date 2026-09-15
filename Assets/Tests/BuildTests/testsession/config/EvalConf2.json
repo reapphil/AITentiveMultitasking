@@ -1,6 +1,8 @@
 {
+	"performanceMeasurementSettings": {
+		"measurePerformance": false
+	},
 	"behavioralDataCollectionSettings": {
-		"measurePerformance": false,
 		"collectDataForComparison": true,
 		"comparisonTimeLimit": 0,
 		"maxNumberOfActions": 10000,

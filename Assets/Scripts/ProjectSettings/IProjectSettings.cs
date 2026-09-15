@@ -11,7 +11,7 @@ public interface IProjectSettings
     Mode Mode { get; set; }
     Text ProjectSettingsText { get; set; }
     SupervisorAgent SupervisorAgent { get; }
-    List<VisionAgent> VisionAgents { get; }
+    List<IVisionAgent> VisionAgents { get; }
     GameObject[] TasksGameObjects { get; set; }
     ITask[] Tasks { get; }
     List<AITentiveModel> AITentiveModels { get; set; }
@@ -26,13 +26,14 @@ public interface IProjectSettings
     bool UseAttentionTimer { get; set; }
     bool UseVisibilityTimer { get; set; }
     GameObject VisionAgentPrefab { get; set; }
+    Type VisionAgentType { get; set; }
     MeasurementSettings MeasurementSettings { get; }
     bool AtLeastOneTaskUsesVisionAgent();
     void GenerateFilename();
-    void UpdateSettings(bool isBuild = false);
+    void UpdateSettings(bool isBuild = false, bool rebuildEnvironment = true);
     T GetManagedComponentFor<T>();
     SupervisorAgent GetActiveSupervisor();
-    Component GetManagedComponentFor(Type t);
-    List<Component> GetManagedComponentsFor(Type t);
+    Component GetManagedComponentFor(Type t, List<Type> types = null);
+    List<Component> GetManagedComponentsFor(Type t, List<Type> types = null);
     SupervisorAgent GetSupervisorAgentForSupervisorChoice();
 }

@@ -1,12 +1,13 @@
+using Supervisor;
+using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Unity.MLAgents;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
-using System.Linq;
 using UnityEngine.SceneManagement;
-using System.Collections.Generic;
-using System;
 
 public static class SceneManagement
 {
@@ -83,14 +84,34 @@ public static class SceneManagement
 
     private static void AssignProjectSettings(Dictionary<Type, ISettings> settings)
     {
-        AssignHyperparametersToProjectSettings(settings);
+        ProjectSettingsMapper.DefaultExclusions = new();
+        ProjectSettingsMapper.LoadVisionAgentPrefabIntoProjectSettings(GetNameSpaceForVisionAgent(settings), ProjectSettings);
+        AssignBasicSettings(settings);
+        AssignJsonSettingsToProjectSettings(settings); //direct after basic settings, so possible default values can be overwritten afterwards
         AssignExperimentSettingsToProjectSettings(settings);
-        AssignJsonSettingsToProjectSettings(settings);
+        AssignHyperparametersToProjectSettings(settings);
         AssignPerformanceMeasurementSettingsToProjectSettings(settings);
         AssignSupervisorSettingsToProjectSettings(settings);
         AssignBehavioralDataCollectionSettingsToProjectSettings(settings);
         AssignBall3DAgentHumanCognitionSettingsToProjectSettings(settings);
         AssignBalancingTaskSettingsToProjectSettings(settings);
+        ProjectSettingsMapper.DefaultExclusions.Clear();
+    }
+
+    private static Type GetNameSpaceForVisionAgent(Dictionary<Type, ISettings> settings)
+    {
+        foreach (var type in settings.Keys)
+        {
+            for (var baseType = type; baseType != null; baseType = baseType.BaseType)
+            {
+                if (baseType.Name == "VisionAgent" || (baseType.Name == "Agent" && type.Name == "FocusAgent"))
+                {
+                    return type;
+                } 
+            }
+        }
+
+        return null;
     }
 
     private static void AssignHyperparametersToProjectSettings(Dictionary<Type, ISettings> settings)
@@ -99,16 +120,42 @@ public static class SceneManagement
         if (!Util.HasDefaultValuesForFields(hyperparameters)) { ProjectSettingsMapper.HyperparametersToProjectSettings(settings, ProjectSettings); }
     }
 
+    private static void AssignBasicSettings(Dictionary<Type, ISettings> settings)
+    {
+        Hyperparameters hyperparameters = settings[typeof(Hyperparameters)] as Hyperparameters;
+        if (!Util.HasDefaultValuesForFields(hyperparameters)) { ProjectSettingsMapper.BasicSettingsToProjectSettings(settings, ProjectSettings); }
+    }
+
     private static void AssignJsonSettingsToProjectSettings(Dictionary<Type, ISettings> settings)
     {
+        Dictionary<Type, Type> restrictions = GetRestrictions(settings);
+
         foreach (var kvp in settings)
         {
             if (!kvp.Key.GetInterfaces().Contains(typeof(ISettings)))
             {
                 JsonSettings jsonSettings = kvp.Value as JsonSettings;
-                ProjectSettingsMapper.JsonSettingsToProjectSettings(jsonSettings, ProjectSettings);
+                ProjectSettingsMapper.JsonSettingsToProjectSettings(jsonSettings, ProjectSettings, restrictions);
             }
         }
+    }
+
+    private static Dictionary<Type, Type> GetRestrictions(Dictionary<Type, ISettings> settings)
+    {
+        Dictionary<Type, Type> result = new();
+
+        if (settings.ContainsKey(typeof(SupervisorSettings)))
+        {
+            Type type = Util.GetType(((SupervisorSettings)settings[typeof(SupervisorSettings)]).supervisorChoice);
+
+            if(type != null)
+            {
+                result[typeof(SupervisorAgent)] = type;
+                result[typeof(SupervisorAgent)] = ((SupervisorSettings)settings[typeof(SupervisorSettings)]).randomSupervisor.GetValueOrDefault() ? typeof(SupervisorAgentRandom) : result[typeof(SupervisorAgent)];
+            }
+        }
+
+        return result;
     }
 
     private static void AssignExperimentSettingsToProjectSettings(Dictionary<Type, ISettings> settings)
@@ -238,13 +285,11 @@ public static class SceneManagement
         {
             if (Path.GetExtension(path) != ".asset")
             {
-                Debug.LogError(string.Format("The file {0} is not a valid model file.", path));
-            }
-            else
-            {
-                taskModels.Add(GetTaskModel(path));
+                Debug.LogWarning(string.Format("The file {0} is not a valid model file. Try to change it to .asset.", path));
+                path = Path.ChangeExtension(path, ".asset");
             }
 
+            taskModels.Add(GetTaskModel(path));
         }
 
         return taskModels;

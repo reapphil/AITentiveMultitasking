@@ -28,7 +28,7 @@ public static class Util
                                                          supervisorSettings.decisionPeriod,
                                                          GetTaskString(hyperparameters));
         }
-        else if (supervisorSettings.supervisorChoice.ToLower() != "nosupport")
+        else if (supervisorSettings.supervisorChoice.ToLower() != "nosupport" && supervisorSettings.supervisorChoice.ToLower() != "no support")
         {
             result = String.Format("CD{0}DRI{1}DII{2}DP{3}{4}", supervisorSettings.setConstantDecisionRequestInterval.ToString()[0],
                                                          supervisorSettings.decisionRequestIntervalInSeconds,
@@ -297,7 +297,7 @@ public static class Util
 
         foreach (var thisVar in t.GetType().GetFields(bindFlags))
         {
-            if (thisVar.GetValue(t) is not null && (!object.Equals(thisVar.GetValue(t), GetDefault(thisVar.GetValue(t).GetType()))))
+            if (thisVar.GetValue(t) is not null && (!object.Equals(thisVar.GetValue(t), GetDefault(thisVar.FieldType))))
             {
                 return false;
             }

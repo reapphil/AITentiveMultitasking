@@ -12,7 +12,7 @@ public class ProbabilityBarChart : MonoBehaviour
 
     private Image[] _bars;
     private Color _barColor;
-    private double[] _probs;
+    private IBinState _binState;
 
     void Start()
     {
@@ -20,7 +20,7 @@ public class ProbabilityBarChart : MonoBehaviour
 
         if (Agent.BelievableObject is IBinState)
         {
-            _probs = ((IBinState)(Agent.BelievableObject)).ProbabilityDistribution;
+            _binState = (IBinState)Agent.BelievableObject;
         }
         else
         {
@@ -71,34 +71,30 @@ public class ProbabilityBarChart : MonoBehaviour
 
     private void UpdateBars()
     {
-        if (_probs == null) return;
+        if (_binState.ProbabilityDistribution == null) return;
 
         float height = BarContainer.rect.height;
-        int maxIndex = 0;
-        float maxValue = -1f;
 
         // First pass: update heights & find max index
         for (int i = 0; i < _bars.Length; i++)
         {
-            float p = (float)_probs[i];
+            float p = (float)_binState.ProbabilityDistribution[i];
             float barHeight = p * height;
 
             RectTransform rt = _bars[i].rectTransform;
             rt.sizeDelta = new Vector2(rt.sizeDelta.x, barHeight);
-
-            if (p > maxValue)
-            {
-                maxValue = p;
-                maxIndex = i;
-            }
         }
 
         // Second pass: apply colors
         for (int i = 0; i < _bars.Length; i++)
         {
-            if (i == maxIndex)
+            if (i == _binState.TrueBin)
             {
-                _bars[i].color = Color.red;
+                _bars[i].color = Color.green;
+            }
+            else if(i == _binState.BeliefBin)
+            {
+                _bars[i].color = Color.yellow;
             }
             else
             {

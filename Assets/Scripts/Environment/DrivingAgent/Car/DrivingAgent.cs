@@ -55,7 +55,7 @@ public class DrivingAgent : Task
     }
 
 
-    protected float _projectionTravelTime = 2;
+    protected float ProjectionTravelTime { get; set; } = 2;
 
 
     private GameObject _projectedCarPosition;
@@ -105,7 +105,11 @@ public class DrivingAgent : Task
 
     protected float _fixedUpdateTimer;
 
-    protected const float LANESIGMA = 2f;
+    protected float _laneSigma = 3f;
+
+    protected float _laneReward;
+
+    protected float _speedReward;
 
 
     private DrivingStateInformation _drivingStateInformation;
@@ -251,7 +255,7 @@ public class DrivingAgent : Task
             }
         }
 
-        _projectedCarPosition.transform.position = GetProjectedCarPositionIn(_projectionTravelTime);
+        _projectedCarPosition.transform.position = GetProjectedCarPositionIn(ProjectionTravelTime);
 
         _stepCountDecisionRequester++;
         _currentStep++;
@@ -270,24 +274,24 @@ public class DrivingAgent : Task
 
     protected virtual float GetReward()
     {
-        float projectedDistanceToTargetLaneCenter = Math.Abs(GetProjectedCarPositionIn(_projectionTravelTime).x - TargetPosition.x);
-        float laneReward = GaussianReward(projectedDistanceToTargetLaneCenter, LANESIGMA);
+        float projectedDistanceToTargetLaneCenter = Math.Abs(GetProjectedCarPositionInBase(3).x - TargetPosition.x);
+        _laneReward = GaussianReward(projectedDistanceToTargetLaneCenter, _laneSigma);
 
         float maxDistanceToTargetSpeed = Math.Max(Math.Abs(GameManager.CurrentTargetSpeed), Math.Abs(GameManager.CurrentTargetSpeed - MaxCarSpeed));
         float distanceToTargetSpeed = Mathf.Abs(CarSpeed - GameManager.CurrentTargetSpeed);
-        float normalizedSpeedDistanceReward = (1 - distanceToTargetSpeed / maxDistanceToTargetSpeed);
+        _speedReward = (1 - distanceToTargetSpeed / maxDistanceToTargetSpeed);
 
-        float reward = normalizedSpeedDistanceReward * laneReward;
+        float reward = _speedReward * _laneReward;
         float rpmReward = (CarController.engineRPM - 900) / (7000 * 1000);
 
-        return reward <= 0.0001 ? rpmReward > 0 ? rpmReward : 0 : reward;
+        reward = reward <= 0.0001 ? rpmReward > 0 ? rpmReward : 0 : reward;
+
+        return reward == 0 ? -0.001f : reward;
     }
 
     protected virtual Vector3 GetProjectedCarPositionIn(float seconds)
     {
-        Vector3 velocity = GetComponent<Rigidbody>().linearVelocity;
-
-        return transform.position + velocity * seconds;
+        return GetProjectedCarPositionInBase(seconds);
     }
 
     protected virtual void AssignAction(ActionBuffers actionBuffers)
@@ -314,6 +318,13 @@ public class DrivingAgent : Task
         return Mathf.Exp(-(distance * distance) / (2f * sigma * sigma));
     }
 
+
+    private Vector3 GetProjectedCarPositionInBase(float seconds)
+    {
+        Vector3 velocity = GetComponent<Rigidbody>().linearVelocity;
+
+        return transform.position + velocity * seconds;
+    }
 
     private void OnCollisionEnter(Collision collision)
     {

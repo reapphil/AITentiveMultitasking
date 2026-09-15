@@ -1,0 +1,45 @@
+{
+	"ExperimentSettings": {
+		"version": 2,
+		"gameMode": true,
+		"startCountdownAt": 5
+	},
+	"performanceMeasurementSettings": {
+		"measurePerformance": false,
+		"maxNumberEpisodes": 5,
+		"minimumScoreForMeasurement": 15,
+		"fileNameForScores": "scores_experiment_focus_kw14.csv",
+		"playerName": "player1"
+	},
+	"hyperparameters": {
+		"autonomous": false,
+		"decisionPeriod": 1,
+		"focusActivePlatform": true,
+		"resetPlatformToIdentity": true,
+		"agentChoice": "Ball3DAgentOptimalHHAI25",
+		"trainSupervisor": false,
+		"trainBallAgent": false,
+		"supervisorModelName": "",
+		"ballAgentModelName": "",
+		"saveBehavioralData": false,
+		"timeScale": 1,
+		"numberOfPlatforms": 2,
+		"visualTaskQueueChoice": "None"
+	},
+	"supervisorSettings": {
+		"supervisorChoice": "No Support",
+		"vectorObservationSize": 17,
+		"setConstantDecisionRequestInterval": true,
+		"decisionRequestIntervalInSeconds": 0.2,
+		"decisionRequestIntervalRangeInSeconds": 0,
+		"globalDrag": 0.8,
+		"useNegativeDragDifficulty": true,
+		"difficultyIncrementInterval": 5,
+		"decisionPeriod": 5,
+		"advanceNoticeInSeconds": 0.3,
+		"ballAgentDifficulty": 70,
+		"ballAgentDifficultyDivisionFactor": 1,
+		"ballStartingRadius": 0.1,
+		"resetSpeed": 10
+	}
+}

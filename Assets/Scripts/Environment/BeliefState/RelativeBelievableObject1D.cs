@@ -10,6 +10,10 @@ public class RelativeBelievableObject1D : BelievableObject<float>, IBinState
 
     public double[] ProbabilityDistribution { get => BeliefState.ProbabilityDistribution; }
 
+    public int BeliefBin => BeliefState.GetBeliefBin();
+
+    public int TrueBin => BeliefState.GetBin(transform.localPosition.x);
+
 
     private float _estimatedVelocityX = 0;
 
@@ -25,6 +29,11 @@ public class RelativeBelievableObject1D : BelievableObject<float>, IBinState
         BelievableObjectConfig = believableObjectConfig;
     }
 
+    public override void ResetBeliefState()
+    {
+        BeliefState.ResetProbabilityDistribution(0);
+    }
+
     //Updates the s_carLocationProbabilities based on the following formula: b`(s_) = O(s,a,o) SUM(s_e_S){ T(s,a,s_)*b(s)}
     public override void UpdateBeliefState(float updateTime)
     {
@@ -38,7 +47,7 @@ public class RelativeBelievableObject1D : BelievableObject<float>, IBinState
         {
             float currentVelocityX = !BelievableObjectConfig.UseEstimatedVelocity ? GetComponent<Rigidbody>().linearVelocity.x * updateTime : _estimatedVelocityX;
 
-            _currentSigmaMean = _currentSigmaMean / 2;
+            _currentSigmaMean = _currentSigmaMean * BelievableObjectConfig.SigmaMeanDecayFactor;
 
             //adding inaccuracy every step the focus is not on the task
             NormalDistribution normalDistributionMeanX = new NormalDistribution(currentVelocityX, _currentSigmaMean);
@@ -67,17 +76,11 @@ public class RelativeBelievableObject1D : BelievableObject<float>, IBinState
 
     public override double GetProbabilityForTrueState()
     {
-        return BeliefState.GetProbability(GetBinTruePosition());
+        return BeliefState.GetProbability(TrueBin);
     }
 
     public override bool IsBeliefStateEqualToTrueState()
     {
-        return BeliefState.GetBeliefBin() == GetBinTruePosition();
-    }
-
-
-    private int GetBinTruePosition()
-    {
-        return BeliefState.GetBin(transform.localPosition.x);
+        return BeliefBin == TrueBin;
     }
 }

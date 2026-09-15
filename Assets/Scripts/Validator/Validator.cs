@@ -5,6 +5,10 @@ using System.Linq;
 using UnityEditor;
 using UnityEngine;
 
+#if UNITY_EDITOR
+using UnityEngine.SceneManagement;
+#endif
+
 public static class Validator
 {
     public static void ValidateTraining(Dictionary<Type, ISettings> settings)
@@ -54,10 +58,10 @@ public static class Validator
         Assert.IsFalse(behavioralDataCollectionSettings.collectDataForComparison.GetValueOrDefault());
         Assert.IsFalse(behavioralDataCollectionSettings.updateExistingModelBehavior.GetValueOrDefault());
         Assert.AreEqual(0, behavioralDataCollectionSettings.maxNumberOfActions);
-        Assert.AreNotEqual(0, behavioralDataCollectionSettings.numberOfAreaBins_BehavioralData);
-        Assert.AreNotEqual(0, behavioralDataCollectionSettings.numberOfBallVelocityBinsPerAxis_BehavioralData);
+        Assert.AreNotEqual(0, behavioralDataCollectionSettings.numberOfAreaBins);
+        Assert.AreNotEqual(0, behavioralDataCollectionSettings.numberOfBallVelocityBinsPerAxis);
         Assert.AreNotEqual(0, behavioralDataCollectionSettings.numberOfAngleBinsPerAxis);
-        Assert.AreNotEqual(0, behavioralDataCollectionSettings.numberOfDistanceBins);
+        Assert.AreNotEqual(0, behavioralDataCollectionSettings.numberOfDistanceBins_ballPosition);
         Assert.AreNotEqual(0, behavioralDataCollectionSettings.numberOfDistanceBins_velocity);
         Assert.AreNotEqual(0, behavioralDataCollectionSettings.numberOfActionBinsPerAxis);
         Assert.AreNotEqual(0, behavioralDataCollectionSettings.numberOfTimeBins);
@@ -96,10 +100,10 @@ public static class Validator
         }
 
         Assert.AreNotEqual(0, behavioralDataCollectionSettings.maxNumberOfActions);
-        Assert.AreNotEqual(0, behavioralDataCollectionSettings.numberOfAreaBins_BehavioralData);
-        Assert.AreNotEqual(0, behavioralDataCollectionSettings.numberOfBallVelocityBinsPerAxis_BehavioralData);
+        Assert.AreNotEqual(0, behavioralDataCollectionSettings.numberOfAreaBins);
+        Assert.AreNotEqual(0, behavioralDataCollectionSettings.numberOfBallVelocityBinsPerAxis);
         Assert.AreNotEqual(0, behavioralDataCollectionSettings.numberOfAngleBinsPerAxis);
-        Assert.AreNotEqual(0, behavioralDataCollectionSettings.numberOfDistanceBins);
+        Assert.AreNotEqual(0, behavioralDataCollectionSettings.numberOfDistanceBins_ballPosition);
         Assert.AreNotEqual(0, behavioralDataCollectionSettings.numberOfDistanceBins_velocity);
         Assert.AreNotEqual(0, behavioralDataCollectionSettings.numberOfActionBinsPerAxis);
         Assert.AreNotEqual(0, behavioralDataCollectionSettings.numberOfTimeBins);
@@ -140,6 +144,9 @@ public static class Validator
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     private static void OnPlaymodeStart()
     {
+        if (IsRunningPlayModeTest())
+            return;
+
         try
         {
             // Make sure we can see inactive objects too
@@ -168,6 +175,19 @@ public static class Validator
         // Stop Play mode immediately and show a dialog so it’s obvious
         EditorApplication.isPlaying = false;
         EditorUtility.DisplayDialog("Startup validation failed", message, "OK");
+    }
+
+    private static bool IsRunningPlayModeTest()
+    {
+        var controllerType = Type.GetType(
+            "UnityEngine.TestTools.TestRunner.PlaymodeTestsController, UnityEngine.TestRunner");
+
+        if (controllerType == null)
+            return false;
+
+        return UnityEngine.Object.FindFirstObjectByType(
+            controllerType,
+            FindObjectsInactive.Include) != null;
     }
 #endif
 }

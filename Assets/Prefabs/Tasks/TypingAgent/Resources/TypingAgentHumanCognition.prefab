@@ -615,41 +615,7 @@ MonoBehaviour:
   <DecisionPeriod>k__BackingField: 4
   <UseVisionAgent>k__BackingField: 0
   <FocusStateSpace>k__BackingField:
-    <VisualElements>k__BackingField:
-    - {fileID: 38568065965331482}
-    - {fileID: 38568065671420253}
-    - {fileID: 38568067285850540}
-    - {fileID: 38568066921002122}
-    - {fileID: 38568066988402647}
-    - {fileID: 38568067135514253}
-    - {fileID: 38568066992385034}
-    - {fileID: 38568066876344930}
-    - {fileID: 38568066197215540}
-    - {fileID: 38568067392282543}
-    - {fileID: 38568066757463903}
-    - {fileID: 38568066708802733}
-    - {fileID: 38568066140404499}
-    - {fileID: 38568066925383497}
-    - {fileID: 38568067339886453}
-    - {fileID: 38568067561508861}
-    - {fileID: 38568066994531793}
-    - {fileID: 38568065811292162}
-    - {fileID: 38568067415188194}
-    - {fileID: 38568067578011925}
-    - {fileID: 38568066884644388}
-    - {fileID: 38568067374980358}
-    - {fileID: 38568067404107644}
-    - {fileID: 38568067564834203}
-    - {fileID: 38568066127962403}
-    - {fileID: 38568066413888682}
-    - {fileID: 38568066593500697}
-    - {fileID: 38568065470999562}
-    - {fileID: 38568067232283119}
-    - {fileID: 38568066931637739}
-    - {fileID: 38568066859749252}
-    - {fileID: 829476272986952924}
-    <Camera>k__BackingField: {fileID: 1773322784595662087}
-    <Canvas>k__BackingField: {fileID: 4095570897755546169}
+    rid: 1964656014075101459
   <ShowFingerPosition>k__BackingField: 0
   <QuizName>k__BackingField: quiz1.csv
   <MaxLengthText>k__BackingField: 1000
@@ -714,6 +680,47 @@ MonoBehaviour:
   <KAlpha>k__BackingField: 0.12
   <KeyboardRectTransform>k__BackingField: {fileID: 38568066080569318}
   <SigmaHeuristic>k__BackingField: 0
+  references:
+    version: 2
+    RefIds:
+    - rid: 1964656014075101459
+      type: {class: VisualStateSpace, ns: , asm: Environment}
+      data:
+        <VisualElements>k__BackingField:
+        - {fileID: 38568065965331482}
+        - {fileID: 38568065671420253}
+        - {fileID: 38568067285850540}
+        - {fileID: 38568066921002122}
+        - {fileID: 38568066988402647}
+        - {fileID: 38568067135514253}
+        - {fileID: 38568066992385034}
+        - {fileID: 38568066876344930}
+        - {fileID: 38568066197215540}
+        - {fileID: 38568067392282543}
+        - {fileID: 38568066757463903}
+        - {fileID: 38568066708802733}
+        - {fileID: 38568066140404499}
+        - {fileID: 38568066925383497}
+        - {fileID: 38568067339886453}
+        - {fileID: 38568067561508861}
+        - {fileID: 38568066994531793}
+        - {fileID: 38568065811292162}
+        - {fileID: 38568067415188194}
+        - {fileID: 38568067578011925}
+        - {fileID: 38568066884644388}
+        - {fileID: 38568067374980358}
+        - {fileID: 38568067404107644}
+        - {fileID: 38568067564834203}
+        - {fileID: 38568066127962403}
+        - {fileID: 38568066413888682}
+        - {fileID: 38568066593500697}
+        - {fileID: 38568065470999562}
+        - {fileID: 38568067232283119}
+        - {fileID: 38568066931637739}
+        - {fileID: 38568066859749252}
+        - {fileID: 829476272986952924}
+        <Camera>k__BackingField: {fileID: 1773322784595662087}
+        <Canvas>k__BackingField: {fileID: 4095570897755546169}
 --- !u!224 &5083567018590376415 stripped
 RectTransform:
   m_CorrespondingSourceObject: {fileID: 2948105645753011886, guid: 72b7827ad7205454b9dbb8997dd76c96,

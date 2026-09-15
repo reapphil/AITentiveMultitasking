@@ -1,0 +1,20 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9d36d1b2f803e574c82da5f2f1fbcffc, type: 3}
+  m_Name: 3DBallAUI1S2.5MunifiedD1_ev1_session19_AOD1_DRI0.2NTTT
+  m_EditorClassIdentifier: Environment::AITentiveModel
+  Model: {fileID: 5022602860645237092, guid: 4f0ba0b506ff48743bb7e82a8d7043ee, type: 3}
+  SupervisorSettings:
+    mode: 
+    supervisorChoice: 
+  Type: BallAgent
+  DecisionPeriod: 4

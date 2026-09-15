@@ -32,7 +32,9 @@ public class ConfigTests
         _performanceMeasurement = Substitute.For<PerformanceMeasurement>();
         _behaviorMeasurement = Substitute.For<BehaviorMeasurementBehavior>();
         _measurementSettings = Substitute.For<MeasurementSettings>();
-        _projectSettings.GetManagedComponentFor(typeof(SupervisorAgentV1)).Returns(_supervisorAgent);
+        _projectSettings.GetManagedComponentFor(typeof(SupervisorAgentCHI24)).Returns(_supervisorAgent);
+        _projectSettings.GetManagedComponentFor(typeof(SupervisorAgentHHAI25)).Returns(_supervisorAgent);
+        _projectSettings.GetManagedComponentFor<SupervisorAgent>().Returns(_supervisorAgent);
         _projectSettings.GetManagedComponentFor<PerformanceMeasurement>().Returns(_performanceMeasurement);
         _projectSettings.GetManagedComponentFor<BehaviorMeasurementBehavior>().Returns(_behaviorMeasurement);
         _projectSettings.GetManagedComponentsFor(default).ReturnsForAnyArgs(new List<Component>());
@@ -74,15 +76,25 @@ public class ConfigTests
         SceneManagement.ConfigScene(settings);
 
         _projectSettings.Received().Mode = Supervisor.Mode.Notification;
-        _projectSettings.Received().SupervisorChoice = SupervisorChoice.SupervisorAgentV1;
+        _projectSettings.Received().SupervisorChoice = SupervisorChoice.SupervisorAgentCHI24;
         _projectSettings.Received().GameMode = true;
+        _supervisorAgent.Received().StartCountdownAt = 5;
 
         path = Path.Combine(_configTestPath, "experiment_NoSupervisor.json");
         settings = SettingsLoader.LoadSettings(path);
         SceneManagement.ConfigScene(settings);
 
-        _projectSettings.Received().Mode = Supervisor.Mode.Force;
         _projectSettings.Received().SupervisorChoice = SupervisorChoice.NoSupport;
         _projectSettings.Received().GameMode = true;
+        _supervisorAgent.Received().StartCountdownAt = 4;
+
+        path = Path.Combine(_configTestPath, "experiment_force.json");
+        settings = SettingsLoader.LoadSettings(path);
+        SceneManagement.ConfigScene(settings);
+
+        _projectSettings.Received().SupervisorChoice = SupervisorChoice.SupervisorAgentHHAI25;
+        _projectSettings.Received().GameMode = true;
+        _projectSettings.Received().Mode = Supervisor.Mode.Force;
+        _supervisorAgent.Received().StartCountdownAt = 3;
     }
 }
